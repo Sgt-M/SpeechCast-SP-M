@@ -32,9 +32,17 @@ namespace SpeechCastMe
             introKey = newest;
             float progress = IntroProgress();
             SetRefreshInterval(progress < 1F ? 30 : 250);
-            return string.Join("|", progress < 1F ? ((int)(progress * 24)).ToString() : "-", responses.Count, last == null ? "" : last.Number + last.RawText, responses.Count > 0 ? responses[0].Number : 0,
+            return RenderKeyFor(config, responses, progress);
+        }
+
+        // The look fields that change the picture; a new comment or any color/font/skin change re-renders.
+        internal static string RenderKeyFor(UserConfig config, IList<Response> responses, float progress)
+        {
+            var last = responses != null && responses.Count > 0 ? responses[responses.Count - 1] : null;
+            return string.Join("|", progress < 1F ? ((int)(progress * 24)).ToString() : "-", responses == null ? 0 : responses.Count, last == null ? "" : last.Number + last.RawText, responses != null && responses.Count > 0 ? responses[0].Number : 0,
                 config.StreamFontName, config.StreamFontSize, config.CommentFontSize, config.CommentLayout,
-                config.StreamShowNumber, config.StreamShowName, config.StreamShowDate, config.StreamShowTime, config.StreamShowID, config.StreamTemplate);
+                config.StreamShowNumber, config.StreamShowName, config.StreamShowDate, config.StreamShowTime, config.StreamShowID, config.StreamTemplate,
+                config.StreamTextColorHtml, config.StreamMetaColorHtml, config.StreamOverrideFont);
         }
 
         // The newest comment slides in for IntroMilliseconds after it arrives.
@@ -69,11 +77,11 @@ namespace SpeechCastMe
                 {
                 if (!string.IsNullOrEmpty(config.StreamTemplate) && config.StreamTemplate != StreamTemplates.Outline)
                 {
-                    StreamTemplates.Draw(g, config.StreamTemplate, responses, size, r => Header(r, config), fontName, pixels, inset, Gap, intro);
+                    StreamTemplates.Draw(g, config.StreamTemplate, responses, size, r => Header(r, config), fontName, pixels, inset, Gap, intro, config);
                     return bitmap;
                 }
-                var body = Style(fontName, pixels, Color.White);
-                var meta = Style(fontName, pixels * 0.78F, Color.FromArgb(214, 222, 233));
+                var body = Style(fontName, pixels, FormFreeTelop.ParseColor(config.StreamTextColorHtml, Color.White));
+                var meta = Style(fontName, pixels * 0.78F, FormFreeTelop.ParseColor(config.StreamMetaColorHtml, Color.FromArgb(214, 222, 233)));
                 int width = size.Width - inset * 2;
                 int bottom = size.Height - inset;
                 using (var format = (StringFormat)StringFormat.GenericTypographic.Clone())

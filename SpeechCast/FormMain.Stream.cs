@@ -11,6 +11,8 @@ namespace SpeechCastMe
         private FormStreamOverlay streamOverlay;
         private ToolStripButton streamButton;
         private OverlayHoverBar streamBar;
+        private ToolStripMenuItem streamTextColorItem, streamMetaColorItem; // 文字の色 submenu with swatches
+        private ToolStripMenuItem streamOverrideFontItem;                  // 上書きフォントを使う toggle
 
         internal bool IsStreamMode { get { return streamOverlay != null; } }
 
@@ -43,6 +45,26 @@ namespace SpeechCastMe
             fields.DropDown.Closing += (s, e) => { if (e.CloseReason == ToolStripDropDownCloseReason.ItemClicked) e.Cancel = true; };
             items.Add(fields);
             items.Add(new ToolStripSeparator());
+            // Text colors over any skin; スキン既定 clears the override ("" = each skin's own color).
+            var streamColors = new ToolStripMenuItem("文字の色");
+            streamTextColorItem = new ToolStripMenuItem("本文…", null, delegate { ChooseStreamColor(true); });
+            streamMetaColorItem = new ToolStripMenuItem("表示項目行…", null, delegate { ChooseStreamColor(false); });
+            var streamColorResetItem = new ToolStripMenuItem("スキン既定に戻す", null, delegate {
+                if (UserConfig == null) return;
+                UserConfig.StreamTextColorHtml = ""; UserConfig.StreamMetaColorHtml = "";
+                SyncStreamColorItems(); RefreshStream();
+            });
+            streamColors.DropDownItems.AddRange(new ToolStripItem[] { streamTextColorItem, streamMetaColorItem, new ToolStripSeparator(), streamColorResetItem });
+            items.Add(streamColors);
+            items.Add(new ToolStripSeparator());
+            // 上書きフォント: panel skins (和風, ターミナル, RPG...) keep their own face unless this is ticked.
+            streamOverrideFontItem = new ToolStripMenuItem("上書きフォントを使う", null, delegate {
+                if (UserConfig == null) return;
+                UserConfig.StreamOverrideFont = !UserConfig.StreamOverrideFont;
+                SyncStreamLookItems(); RefreshStream();
+            });
+            items.Add(streamOverrideFontItem);
+            items.Add(new ToolStripSeparator());
             var intro = new ToolStripMenuItem("新着をスライドで表示", null, delegate {
                 if (UserConfig == null) return;
                 UserConfig.StreamIntro = !UserConfig.StreamIntro;
@@ -66,7 +88,58 @@ namespace SpeechCastMe
                 intro.Checked = UserConfig != null && UserConfig.StreamIntro;
                 foreach (var item in sizes) item.Checked = UserConfig != null && (int)item.Tag == UserConfig.StreamFontSize;
                 foreach (var item in fieldItems) item.Checked = StreamField((string)item.Tag);
+                SyncStreamLookItems();
             };
+        }
+
+        // The 文字の色 items: swatches show the current colors (half black/white while unset).
+        private void SyncStreamColorItems()
+        {
+            if (UserConfig == null || streamTextColorItem == null) return;
+            SetStreamSwatch(streamTextColorItem, UserConfig.StreamTextColorHtml, Color.White);
+            SetStreamSwatch(streamMetaColorItem, UserConfig.StreamMetaColorHtml, Color.FromArgb(214, 222, 233));
+        }
+
+        // The look items that show state: the color swatches and the 上書きフォント check.
+        private void SyncStreamLookItems()
+        {
+            SyncStreamColorItems();
+            if (streamOverrideFontItem != null && UserConfig != null) streamOverrideFontItem.Checked = UserConfig.StreamOverrideFont;
+        }
+
+        private void ChooseStreamColor(bool text)
+        {
+            if (UserConfig == null) return;
+            string html = text ? UserConfig.StreamTextColorHtml : UserConfig.StreamMetaColorHtml;
+            Color fallback = text ? Color.White : Color.FromArgb(214, 222, 233);
+            var current = string.IsNullOrEmpty(html) ? fallback : FormFreeTelop.ParseColor(html, fallback);
+            using (var dialog = new ColorDialog { FullOpen = true, Color = current })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                string picked = ColorTranslator.ToHtml(Color.FromArgb(dialog.Color.R, dialog.Color.G, dialog.Color.B));
+                if (text) UserConfig.StreamTextColorHtml = picked; else UserConfig.StreamMetaColorHtml = picked;
+            }
+            SyncStreamColorItems();
+            RefreshStream();
+        }
+
+        // Unset colors show a half black / half white swatch: "the skin's own color".
+        private static void SetStreamSwatch(ToolStripMenuItem item, string html, Color fallback)
+        {
+            if (item == null) return;
+            var swatch = new Bitmap(16, 16);
+            using (var g = Graphics.FromImage(swatch))
+            {
+                if (string.IsNullOrEmpty(html))
+                {
+                    using (var l = new SolidBrush(Color.Black)) g.FillRectangle(l, 1, 1, 7, 14);
+                    using (var r = new SolidBrush(Color.White)) g.FillRectangle(r, 8, 1, 7, 14);
+                }
+                else using (var fill = new SolidBrush(FormFreeTelop.ParseColor(html, fallback))) g.FillRectangle(fill, 1, 1, 14, 14);
+                g.DrawRectangle(Pens.Gray, 1, 1, 13, 13);
+            }
+            if (item.Image != null) item.Image.Dispose();
+            item.Image = swatch;
         }
 
         private void SetStreamTemplate(string id)

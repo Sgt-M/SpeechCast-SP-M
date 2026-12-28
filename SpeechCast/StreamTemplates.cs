@@ -19,6 +19,12 @@ namespace SpeechCastMe
             new[] { "vertical", "縦書き" }, new[] { "chat", "チャット" }, new[] { "talk", "トーク" }, new[] { "pop", "ポップ" },
             new[] { "washi", "和風" }, new[] { "terminal", "ターミナル" }, new[] { "rpg", "RPG（黒）" }, new[] { "rpgblue", "RPG（青）" }, new[] { "glass", "ガラス" } };
 
+        // Skins that paint text with a hard outline (no panel); these always follow the font picker.
+        internal static bool IsOutlinedSkin(string template)
+        {
+            return string.IsNullOrEmpty(template) || template == Outline || template == "vertical" || template == "chat";
+        }
+
         // A panel look; Person* use the commenter's own color.
         private sealed class Look
         {
@@ -27,6 +33,38 @@ namespace SpeechCastMe
             public bool Shadow, AccentBar, PersonFill, PersonMeta, PersonAccent, DoubleEdge, FullWidth, Seal, Tail, NameTab, Quote;
             public string BodyFace, MetaPrefix = "";
             public FontStyle BodyStyle = FontStyle.Regular;
+            // The user's 上書きフォント ("" = the skin's own face); panel skins use it for body and meta.
+            public string UserFace;
+        }
+
+        // The panel look, with the user's text-color overrides applied ("" keeps the skin's own color).
+        private static Look For(string template, UserConfig config)
+        {
+            var look = For(template);
+            if (config != null)
+            {
+                ApplyOverrides(look, config.StreamTextColorHtml, config.StreamMetaColorHtml);
+                // 上書きフォント: the picker's font replaces the skin's own face when ticked.
+                if (config.StreamOverrideFont && !string.IsNullOrEmpty(config.StreamFontName)) look.UserFace = config.StreamFontName;
+            }
+            return look;
+        }
+
+        // A user-chosen color wins over the skin's body/meta colors. Skins that paint each comment in the
+        // commenter's own color (PersonFill/PersonMeta) keep working: the override only replaces the
+        // per-comment color when it is set, so text stays visible on any panel.
+        private static void ApplyOverrides(Look look, string bodyHtml, string metaHtml)
+        {
+            if (!string.IsNullOrEmpty(bodyHtml))
+            {
+                var c = FormFreeTelop.ParseColor(bodyHtml, Color.Empty);
+                if (c != Color.Empty) { look.Body = c; look.PersonFill = false; }
+            }
+            if (!string.IsNullOrEmpty(metaHtml))
+            {
+                var c = FormFreeTelop.ParseColor(metaHtml, Color.Empty);
+                if (c != Color.Empty) { look.Meta = c; look.PersonMeta = false; look.PersonAccent = false; }
+            }
         }
 
         private static Look For(string template)
@@ -74,18 +112,33 @@ namespace SpeechCastMe
         internal static void Draw(Graphics g, string template, IList<Response> responses, Size size, Func<Response, string> header,
             string fontName, float pixels, int inset, int gap, IntroLayer intro)
         {
+            Draw(g, template, responses, size, header, fontName, pixels, inset, gap, intro, null);
+        }
+
+        // config carries the optional text-color overrides ("" per color = the skin's own).
+        internal static void Draw(Graphics g, string template, IList<Response> responses, Size size, Func<Response, string> header,
+            string fontName, float pixels, int inset, int gap, IntroLayer intro, UserConfig config)
+        {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            Color bodyOverride = OverrideColor(config == null ? null : config.StreamTextColorHtml);
+            Color metaOverride = OverrideColor(config == null ? null : config.StreamMetaColorHtml);
             using (var format = (StringFormat)StringFormat.GenericTypographic.Clone())
             {
                 format.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
                 switch (template)
                 {
-                    case "vertical": Vertical(g, responses, size, header, fontName, pixels, inset, gap, format, intro); return;
-                    case "chat": Chat(g, responses, size, fontName, pixels, inset, format, intro); return;
-                    default: Panels(g, For(template), responses, size, header, fontName, pixels, inset, gap, format, intro); return;
+                    case "vertical": Vertical(g, responses, size, header, fontName, pixels, inset, gap, format, intro, metaOverride, bodyOverride); return;
+                    case "chat": Chat(g, responses, size, fontName, pixels, inset, format, intro, metaOverride, bodyOverride); return;
+                    default: Panels(g, For(template, config), responses, size, header, fontName, pixels, inset, gap, format, intro); return;
                 }
             }
+        }
+
+        // "" or invalid -> Color.Empty (no override).
+        private static Color OverrideColor(string html)
+        {
+            return string.IsNullOrEmpty(html) ? Color.Empty : FormFreeTelop.ParseColor(html, Color.Empty);
         }
 
         // Newest comment at the bottom; each comment a panel sized to its text (or the full width).
@@ -96,8 +149,10 @@ namespace SpeechCastMe
             float bar = look.AccentBar ? 4F : look.Seal ? pixels * 0.9F : 0F, tail = look.Tail ? pixels * 0.5F : 0F;
             int maxWidth = size.Width - inset * 2;
             float bottom = size.Height - inset;
-            using (var bodyFont = MakeFont(look.BodyFace ?? fontName, pixels, look.BodyStyle))
-            using (var metaFont = MakeFont(look.BodyFace ?? fontName, pixels * 0.72F, FontStyle.Bold))
+            // The user's override font wins over the skin's own face (terminal, RPG, 和風...).
+            string face = look.UserFace ?? look.BodyFace ?? fontName;
+            using (var bodyFont = MakeFont(face, pixels, look.BodyStyle))
+            using (var metaFont = MakeFont(face, pixels * 0.72F, FontStyle.Bold))
             {
                 float textMax = maxWidth - padX * 2 - bar - tail;
                 if (textMax < 20) return;
@@ -201,6 +256,12 @@ namespace SpeechCastMe
         // Twitch-style lines: the name in the commenter's color, then the message, outlined for any background.
         private static void Chat(Graphics g, IList<Response> responses, Size size, string fontName, float pixels, int inset, StringFormat format, IntroLayer intro)
         {
+            Chat(g, responses, size, fontName, pixels, inset, format, intro, Color.Empty, Color.Empty);
+        }
+
+        // metaColor/bodyColor: user overrides (Color.Empty = the skin's own: commenter color / white).
+        private static void Chat(Graphics g, IList<Response> responses, Size size, string fontName, float pixels, int inset, StringFormat format, IntroLayer intro, Color metaColor, Color bodyColor)
+        {
             int width = size.Width - inset * 2;
             float bottom = size.Height - inset;
             using (var font = MakeFont(fontName, pixels, FontStyle.Regular))
@@ -221,13 +282,13 @@ namespace SpeechCastMe
                     {
                         path.AddString(name, nameFont.FontFamily, (int)nameFont.Style, pixels, new PointF(inset, top), format);
                         d.DrawPath(outline, path);
-                        using (var brush = new SolidBrush(PersonColor(response, 0.66))) d.FillPath(brush, path);
+                        using (var brush = new SolidBrush(metaColor != Color.Empty ? metaColor : PersonColor(response, 0.66))) d.FillPath(brush, path);
                     }
                     using (var path = new GraphicsPath())
                     {
                         path.AddString(text, font.FontFamily, (int)font.Style, pixels, new RectangleF(inset + nameWidth, top, width - nameWidth, textSize.Height + 4), format);
                         d.DrawPath(outline, path);
-                        d.FillPath(Brushes.White, path);
+                        using (var brush = new SolidBrush(bodyColor != Color.Empty ? bodyColor : Color.White)) d.FillPath(brush, path);
                     }
                     bottom = top - pixels * 0.3F;
                 }
@@ -237,6 +298,12 @@ namespace SpeechCastMe
 
         // Vertical writing: columns read right to left; the newest comment is the leftmost column.
         private static void Vertical(Graphics g, IList<Response> responses, Size size, Func<Response, string> header, string fontName, float pixels, int inset, int gap, StringFormat format, IntroLayer intro)
+        {
+            Vertical(g, responses, size, header, fontName, pixels, inset, gap, format, intro, Color.Empty, Color.Empty);
+        }
+
+        // metaColor/bodyColor: user overrides (Color.Empty = the skin's own: commenter color / white).
+        private static void Vertical(Graphics g, IList<Response> responses, Size size, Func<Response, string> header, string fontName, float pixels, int inset, int gap, StringFormat format, IntroLayer intro, Color metaColor, Color bodyColor)
         {
             using (var vertical = (StringFormat)format.Clone())
             using (var font = MakeFont(fontName, pixels, FontStyle.Bold))
@@ -260,7 +327,7 @@ namespace SpeechCastMe
                     if (meta.Length > 0)
                     {
                         x -= metaSize.Width;
-                        using (var metaBrush = new SolidBrush(PersonColor(response, 0.7)))
+                        using (var metaBrush = new SolidBrush(metaColor != Color.Empty ? metaColor : PersonColor(response, 0.7)))
                         using (var path = new GraphicsPath())
                         {
                             path.AddString(meta, metaFont.FontFamily, (int)metaFont.Style, pixels * 0.66F, new RectangleF(x, inset, metaSize.Width + 2, height), vertical);
@@ -274,7 +341,7 @@ namespace SpeechCastMe
                     {
                         path.AddString(text, font.FontFamily, (int)font.Style, pixels, new RectangleF(x, inset, textSize.Width + 2, height), vertical);
                         d.DrawPath(outline, path);
-                        d.FillPath(Brushes.White, path);
+                        using (var brush = new SolidBrush(bodyColor != Color.Empty ? bodyColor : Color.White)) d.FillPath(brush, path);
                     }
                     left += columns + gap + pixels * 0.4F;
                 }

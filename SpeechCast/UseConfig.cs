@@ -30,6 +30,11 @@ namespace SpeechCastMe
         // Stream comments window: own font; size 0 follows the comment field.
         public string StreamFontName = BundledFont.FamilyName;
         public int StreamFontSize = 24;
+        // Text color overrides for the stream window; "" keeps each skin's own colors (XmlSerializer-safe add).
+        public string StreamTextColorHtml = "";
+        public string StreamMetaColorHtml = "";
+        // Font override for the stream window: true = every skin uses 上書きフォント, false = each skin's own face.
+        public bool StreamOverrideFont = false;
         public bool CommentShowNumber = true;
         public bool CommentShowName = false;
         public bool CommentShowDate = false;

@@ -584,6 +584,26 @@ class UiRegressionTests
             }
         }
         FormMain.UserConfig.StreamFontName = streamFont;
+        // Text color overrides: "" keeps the skin's own colors; a picked color re-renders the window.
+        Check(defaults.StreamTextColorHtml == "" && defaults.StreamMetaColorHtml == "", "stream text colors default to the skin's own");
+        string bodyColorHtml = FormMain.UserConfig.StreamTextColorHtml;
+        using (var skinDefault = (Bitmap)render.Invoke(null, new object[] { responses, new Size(400, 300) }))
+        {
+            FormMain.UserConfig.StreamTextColorHtml = "#FF0000";
+            using (var red = (Bitmap)render.Invoke(null, new object[] { responses, new Size(400, 300) }))
+            {
+                bool differs = false;
+                for (int y = 0; y < 300 && !differs; y += 3) for (int x = 0; x < 400 && !differs; x += 3) differs = red.GetPixel(x, y) != skinDefault.GetPixel(x, y);
+                Check(differs, "stream text color override changes the rendered comments");
+            }
+            FormMain.UserConfig.StreamTextColorHtml = bodyColorHtml;
+        }
+        var renderKey = overlay.GetType().GetMethod("RenderKeyFor", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        string keyBefore = (string)renderKey.Invoke(null, new object[] { FormMain.UserConfig, responses, 1F });
+        FormMain.UserConfig.StreamMetaColorHtml = "#00FF00";
+        string keyAfter = (string)renderKey.Invoke(null, new object[] { FormMain.UserConfig, responses, 1F });
+        Check(keyBefore != keyAfter, "color overrides are part of the stream render key");
+        FormMain.UserConfig.StreamMetaColorHtml = "";
         overlay.Location = new Point(overlay.Left + 7, overlay.Top + 5);
         var moved = overlay.Bounds;
         typeof(FormMain).GetMethod("ToggleStreamMode", flags).Invoke(form, null);

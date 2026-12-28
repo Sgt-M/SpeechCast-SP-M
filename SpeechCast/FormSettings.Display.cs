@@ -23,8 +23,13 @@ namespace SpeechCastMe
         private Button streamFontButton;
         private string streamFontName;
         private ComboBox streamSize, streamSkin;
+        // Text-color overrides ("" = each skin's own colors); a right-click or スキン既定 resets.
+        private Button streamTextColorButton, streamMetaColorButton;
+        private string streamTextColorHtml = "", streamMetaColorHtml = "";
         private CheckBox[] streamFields;
         private CheckBox streamIntro;
+        // When on, the picker's font replaces each skin's own face (和風, ターミナル, RPG...).
+        private CheckBox streamOverrideFont;
         private static readonly int[] StreamSizes = { 0, 14, 16, 18, 20, 24, 28, 32, 40, 48 };
         // ガジェット
         private RadioButton gadgetDark, gadgetLight;
@@ -111,7 +116,11 @@ namespace SpeechCastMe
             var streamBundled = new Button { Text = "内蔵フォント", Left = 356, Top = y, Width = 100, Height = 28 };
             streamBundled.Click += delegate { streamFontName = BundledFont.FamilyName; ShowFontName(streamFontButton, streamFontName); };
             stream.Controls.AddRange(new Control[] { streamFontButton, streamBundled });
-            y += 38;
+            y += 34;
+            // Off: skins with their own face (和風=明朝, ターミナル/RPG=ゴシック) keep it; on: this picker wins.
+            streamOverrideFont = new CheckBox { Text = "このフォントを全スキンに上書きする", Left = 130, Top = y, AutoSize = true };
+            stream.Controls.Add(streamOverrideFont);
+            y += 32;
             stream.Controls.Add(Caption("文字サイズ", 12, y + 4));
             streamSize = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 130, Top = y, Width = 160 };
             foreach (int px in StreamSizes) streamSize.Items.Add(px == 0 ? "コメント欄と同じ" : px + " px");
@@ -124,6 +133,14 @@ namespace SpeechCastMe
             streamSkin = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 130, Top = y, Width = 160 };
             foreach (var entry in StreamTemplates.Catalog) streamSkin.Items.Add(entry[1]);
             stream.Controls.Add(streamSkin);
+            y += 36;
+            // Text colors over any skin: "" keeps the skin's own color (shown as スキン既定).
+            stream.Controls.Add(Caption("文字の色", 12, y + 4));
+            streamTextColorButton = StreamColorButton("本文", 130, y, () => streamTextColorHtml, v => { streamTextColorHtml = v; }, "#FFFFFF");
+            streamMetaColorButton = StreamColorButton("表示項目行", 244, y, () => streamMetaColorHtml, v => { streamMetaColorHtml = v; }, "#D6DEE9");
+            var streamColorReset = new Button { Text = "スキン既定に戻す", Left = 358, Top = y, Width = 120, Height = 28 };
+            streamColorReset.Click += delegate { SetStreamColor(streamTextColorButton, ""); SetStreamColor(streamMetaColorButton, ""); };
+            stream.Controls.AddRange(new Control[] { streamTextColorButton, streamMetaColorButton, streamColorReset });
             y += 36;
             streamIntro = new CheckBox { Text = "新着をスライドで表示する", Left = 20, Top = y, AutoSize = true };
             stream.Controls.Add(streamIntro);
@@ -276,11 +293,14 @@ namespace SpeechCastMe
 
             streamFontName = string.IsNullOrEmpty(c.StreamFontName) ? BundledFont.FamilyName : c.StreamFontName;
             ShowFontName(streamFontButton, streamFontName);
+            streamOverrideFont.Checked = c.StreamOverrideFont;
             int sizeIndex = Array.IndexOf(StreamSizes, c.StreamFontSize);
             if (sizeIndex < 0) { streamSize.Items.Add(c.StreamFontSize + " px"); sizeIndex = streamSize.Items.Count - 1; }
             streamSize.SelectedIndex = sizeIndex;
             SetChecks(streamFields, c.StreamShowNumber, c.StreamShowName, c.StreamShowDate, c.StreamShowTime, c.StreamShowID);
             streamSkin.SelectedIndex = Math.Max(0, Array.FindIndex(StreamTemplates.Catalog, e => e[0] == c.StreamTemplate));
+            SetStreamColor(streamTextColorButton, c.StreamTextColorHtml ?? "");
+            SetStreamColor(streamMetaColorButton, c.StreamMetaColorHtml ?? "");
             streamIntro.Checked = c.StreamIntro;
 
             gadgetLight.Checked = c.GadgetTheme == "light";
@@ -325,11 +345,14 @@ namespace SpeechCastMe
             c.CommentFontSize = (int)commentFontSize.Value;
 
             c.StreamFontName = streamFontName;
+            c.StreamOverrideFont = streamOverrideFont.Checked;
             int index = streamSize.SelectedIndex;
             if (index >= 0 && index < StreamSizes.Length) c.StreamFontSize = StreamSizes[index];
             c.StreamShowNumber = streamFields[0].Checked; c.StreamShowName = streamFields[1].Checked; c.StreamShowDate = streamFields[2].Checked;
             c.StreamShowTime = streamFields[3].Checked; c.StreamShowID = streamFields[4].Checked;
             c.StreamTemplate = StreamTemplates.Catalog[Math.Max(0, streamSkin.SelectedIndex)][0];
+            c.StreamTextColorHtml = streamTextColorHtml ?? "";
+            c.StreamMetaColorHtml = streamMetaColorHtml ?? "";
             c.StreamIntro = streamIntro.Checked;
 
             c.GadgetTheme = gadgetLight.Checked ? "light" : "dark";
@@ -447,6 +470,46 @@ namespace SpeechCastMe
         }
 
         private static string Html(Color color) { return ColorTranslator.ToHtml(Color.FromArgb(color.R, color.G, color.B)); }
+
+        // A color button for the stream window: click picks a color, right-click (or the reset button)
+        // goes back to "" = each skin's own color; the label shows スキン既定 while unset.
+        private Button StreamColorButton(string text, int left, int top, Func<string> get, Action<string> set, string defaultHtml)
+        {
+            var button = new Button { Left = left, Top = top, Width = 104, Height = 28, TextImageRelation = TextImageRelation.ImageBeforeText };
+            button.Click += delegate
+            {
+                Color current = string.IsNullOrEmpty(get()) ? FormFreeTelop.ParseColor(defaultHtml, Color.White) : FormFreeTelop.ParseColor(get(), Color.White);
+                using (var dialog = new ColorDialog { FullOpen = true, Color = current })
+                    if (dialog.ShowDialog(this) == DialogResult.OK) set(Html(dialog.Color));
+                SetStreamColor(button, get());
+            };
+            button.MouseUp += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Right) { set(""); SetStreamColor(button, ""); } };
+            return button;
+        }
+
+        // Paint the swatch and label for a stream color ("" = skin default).
+        private static void SetStreamColor(Button button, string html)
+        {
+            if (button == null) return;
+            bool unset = string.IsNullOrEmpty(html);
+            Color color = FormFreeTelop.ParseColor(html, Color.White);
+            var swatch = new Bitmap(14, 14);
+            using (var g = Graphics.FromImage(swatch))
+            {
+                if (unset)
+                {
+                    // A half black / half white square: "whatever the skin uses".
+                    using (var leftHalf = new SolidBrush(Color.Black)) g.FillRectangle(leftHalf, 0, 0, 7, 14);
+                    using (var rightHalf = new SolidBrush(Color.White)) g.FillRectangle(rightHalf, 7, 0, 7, 14);
+                }
+                else using (var fill = new SolidBrush(color)) g.FillRectangle(fill, 0, 0, 14, 14);
+                g.DrawRectangle(Pens.Gray, 0, 0, 13, 13);
+            }
+            if (button.Image != null) button.Image.Dispose();
+            button.Image = swatch;
+            string prefix = button.Text.Contains("（") ? button.Text.Substring(0, button.Text.IndexOf('（')) : button.Text;
+            button.Text = prefix + (unset ? "（スキン既定）" : "");
+        }
 
         private static void Swatch(Button button, Color color)
         {
