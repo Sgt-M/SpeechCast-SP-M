@@ -122,6 +122,7 @@ class UiRegressionTests
         ToolbarChecks();
         SoundChecks();
         SpeechChecks();
+        BouyomiChecks();
     }
 
     static T Pump<T>(Task<T> task, int milliseconds = 15000)
@@ -176,6 +177,82 @@ class UiRegressionTests
             }
         }
         catch (Exception) { } // listener stopped
+    }
+
+    // Minimal 棒読みちゃん (IrodoriReader) receiver: /talk queues, /status drains
+    // after a few polls so the completion wait has something to poll.
+    static void ServeFakeBouyomi(TcpListener listener, List<string> requests)
+    {
+        int statusCalls = 0;
+        try
+        {
+            while (true)
+            {
+                using (var client = listener.AcceptTcpClient())
+                using (var stream = client.GetStream())
+                {
+                    var head = new List<byte>();
+                    while (head.Count < 4 || Encoding.ASCII.GetString(head.Skip(head.Count - 4).ToArray()) != "\r\n\r\n") { int b = stream.ReadByte(); if (b < 0) break; head.Add((byte)b); }
+                    string header = Encoding.UTF8.GetString(head.ToArray());
+                    string path = header.Split(' ')[1];
+                    lock (requests) { requests.Add(path); if (path.StartsWith("/talk")) statusCalls = 0; }
+                    byte[] content; string type = "text/plain; charset=utf-8";
+                    if (path.StartsWith("/status"))
+                    {
+                        type = "application/json";
+                        content = Encoding.UTF8.GetBytes(statusCalls++ < 3 ? "{\"state\":\"Speaking\",\"queue_count\":1}" : "{\"state\":\"Idle\",\"queue_count\":0}");
+                    }
+                    else content = Encoding.UTF8.GetBytes("ok");
+                    byte[] response = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: " + type + "\r\nContent-Length: " + content.Length + "\r\nConnection: close\r\n\r\n");
+                    stream.Write(response, 0, response.Length);
+                    stream.Write(content, 0, content.Length);
+                }
+            }
+        }
+        catch (Exception) { } // listener stopped
+    }
+
+    static void BouyomiChecks()
+    {
+        Check(SpeechEngine.IsEngineVoiceName("棒読みちゃん: IrodoriReader") && !SpeechEngine.IsEngineVoiceName("Microsoft Ayumi"), "bouyomi voice names count as engine voices");
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var requests = new List<string>();
+        new Thread(() => ServeFakeBouyomi(listener, requests)) { IsBackground = true }.Start();
+        string savedEndpoint = SpeechEngine.BouyomiEndpoint;
+        SpeechEngine.BouyomiEndpoint = "http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port;
+        try
+        {
+            using (var engine = new SpeechEngine())
+            {
+                string bouyomi = "棒読みちゃん: IrodoriReader";
+                Check(Pump(engine.RefreshEngineVoicesAsync()) && engine.VoiceNames.Contains(bouyomi), "running IrodoriReader is discovered as a bouyomi voice");
+                Check(!Pump(engine.RefreshEngineVoicesAsync()), "unchanged bouyomi voice list reports no change");
+                engine.Volume = 0;
+                Check(engine.SelectVoice(bouyomi) && SpeakAndWait(engine, "棒読みちゃんテスト"), "bouyomi voice hands text to IrodoriReader and completes when the queue drains");
+                lock (requests)
+                {
+                    Check(requests.Any(r => r.StartsWith("/talk?text=") && Uri.UnescapeDataString(r.Substring("/talk?text=".Length)) == "棒読みちゃんテスト"), "the reply text reaches IrodoriReader as /talk");
+                    Check(requests.Count(r => r.StartsWith("/status")) >= 3, "completion is polled from /status until the reader is idle");
+                }
+                int completions = 0; bool cancelled = false;
+                engine.SpeakCompleted += (s, e) => { completions++; cancelled = e.Cancelled; };
+                engine.SpeakAsync("停止テスト");
+                engine.SpeakAsyncCancelAll();
+                for (int i = 0; i < 100; i++) { Application.DoEvents(); Thread.Sleep(5); }
+                Check(completions == 1 && cancelled && engine.State == System.Speech.Synthesis.SynthesizerState.Ready, "cancelling a bouyomi request completes once as cancelled");
+                lock (requests) Check(requests.Any(r => r.StartsWith("/stop")), "cancel sends /stop to IrodoriReader");
+                listener.Stop();
+                string failure = null;
+                engine.Failed += message => failure = message;
+                Check(SpeakAndWait(engine, "落ちたテスト") && failure != null && failure.Contains("棒読みちゃんに接続できません"), "bouyomi failure falls back to the Windows voice");
+            }
+        }
+        finally
+        {
+            SpeechEngine.BouyomiEndpoint = savedEndpoint;
+            listener.Stop();
+        }
     }
 
     static void SpeechChecks()

@@ -2,6 +2,8 @@
 // - SAPI 5 voices (System.Speech): the original behaviour, e.g. Haruka Desktop.
 // - Windows 10+ built-in voices (Ayumi, Ichiro, ...), rendered to WAV.
 // - A running VOICEVOX / AivisSpeech engine on this PC, found automatically.
+// - 棒読みちゃん (IrodoriReader): HTTP /talk hands the text to the reader, which
+//   plays it with its own voice; /status tells us when the queue drains again.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,7 +31,7 @@ namespace SpeechCastMe
 
     public sealed class SpeechEngine : IDisposable
     {
-        private enum Kind { Sapi, OneCore, Engine }
+        private enum Kind { Sapi, OneCore, Engine, Bouyomi }
 
         private sealed class Voice
         {
@@ -45,6 +47,12 @@ namespace SpeechCastMe
             new KeyValuePair<string, string>("VOICEVOX", "http://127.0.0.1:50021"),
             new KeyValuePair<string, string>("AivisSpeech", "http://127.0.0.1:10101"),
         };
+
+        // 棒読みちゃん (IrodoriReader) の HTTP 受付。テストで差し替える。
+        public static string BouyomiEndpoint = "http://127.0.0.1:50080";
+
+        /// <summary>発見の失敗理由などの診断出力（null で無音）。メイン窓のログへ繋ぐ。</summary>
+        public static Action<string> DiscoverLog;
 
         private static readonly HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         private static readonly HttpClient probe = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
@@ -120,7 +128,8 @@ namespace SpeechCastMe
 
         public static bool IsEngineVoiceName(string name)
         {
-            return name != null && EngineEndpoints.Any(e => name.StartsWith(e.Key + ":", StringComparison.Ordinal));
+            return name != null && (name.StartsWith("棒読みちゃん:", StringComparison.Ordinal) ||
+                EngineEndpoints.Any(e => name.StartsWith(e.Key + ":", StringComparison.Ordinal)));
         }
 
         public bool SelectVoice(string name)
@@ -159,11 +168,17 @@ namespace SpeechCastMe
                 }
                 catch (Exception) { } // Not running, or not a compatible engine.
             }
-            var before = names.Where(n => voices[n].Kind == Kind.Engine).ToList();
+            bool bouyomiRunning = false;
+            try { bouyomiRunning = (await probe.GetStringAsync(BouyomiEndpoint + "/status")).Contains("\"state\""); }
+            catch (Exception ex) { if (DiscoverLog != null) DiscoverLog("棒読みちゃん: " + ex.Message); }
+            if (DiscoverLog != null && bouyomiRunning) DiscoverLog("棒読みちゃん: 検出");
+            if (bouyomiRunning)
+                found.Add(new KeyValuePair<string, Voice>("棒読みちゃん: IrodoriReader", new Voice { Kind = Kind.Bouyomi, Url = BouyomiEndpoint }));
+            var before = names.Where(n => voices[n].Kind == Kind.Engine || voices[n].Kind == Kind.Bouyomi).ToList();
             if (before.SequenceEqual(found.Select(f => f.Key))) return false;
             foreach (string name in before) { voices.Remove(name); names.Remove(name); }
             foreach (var voice in found) if (!voices.ContainsKey(voice.Key)) Add(voice.Key, voice.Value);
-            if (current != null && current.Kind == Kind.Engine && !voices.ContainsKey(CurrentVoiceName)) current = null;
+            if (current != null && (current.Kind == Kind.Engine || current.Kind == Kind.Bouyomi) && !voices.ContainsKey(CurrentVoiceName)) current = null;
             return true;
         }
 
@@ -176,9 +191,12 @@ namespace SpeechCastMe
 
         public void SpeakAsyncCancelAll()
         {
+            Voice cancelledVoice = current;
             generation++;
             pending.Clear();
             sapi.SpeakAsyncCancelAll();
+            if (busy && cancelledVoice != null && cancelledVoice.Kind == Kind.Bouyomi)
+                _ = Task.Run(async delegate { try { await http.GetAsync(cancelledVoice.Url + "/stop"); } catch (Exception) { } });
             if (busy) Finish(true);
         }
 
@@ -201,18 +219,30 @@ namespace SpeechCastMe
             try
             {
                 if (voice == null || voice.Kind == Kind.Sapi) throw new InvalidOperationException("音声が選択されていません。");
-                wav = voice.Kind == Kind.OneCore
-                    ? await OneCoreVoices.SynthesizeAsync(voice.Id, text, speed).ConfigureAwait(false)
-                    : await SynthesizeWithEngineAsync(voice, text, speed).ConfigureAwait(false);
+                if (voice.Kind == Kind.Bouyomi)
+                {
+                    // 棒読みちゃん側で再生する。ここではqueuingだけで、完了は /status 待ちで知る。
+                    using (var response = await http.GetAsync(voice.Url + "/talk?text=" + Uri.EscapeDataString(text)))
+                        response.EnsureSuccessStatusCode();
+                    wav = null;
+                }
+                else
+                    wav = voice.Kind == Kind.OneCore
+                        ? await OneCoreVoices.SynthesizeAsync(voice.Id, text, speed).ConfigureAwait(false)
+                        : await SynthesizeWithEngineAsync(voice, text, speed).ConfigureAwait(false);
             }
             catch (Exception ex) { error = ex; }
             // Synthesis runs off the UI thread; playback (MediaPlayer is bound to its
             // creating thread), events and the SAPI fallback return to the owner thread.
             owner.BeginInvoke(new Action(delegate {
                 if (started != generation) return;
-                if (error == null) { Play(wav, text); return; }
+                if (error == null)
+                {
+                    if (voice != null && voice.Kind == Kind.Bouyomi) { playingText = text; WaitBouyomi(voice, text, started); return; }
+                    Play(wav, text); return;
+                }
                 busy = false;
-                if (Failed != null) Failed((voice != null && voice.Kind == Kind.Engine ? "音声エンジンに接続できません" : "音声を作成できません") + "（" + error.Message + "）。Windowsの音声で読み上げます。");
+                if (Failed != null) Failed((voice != null && voice.Kind == Kind.Engine ? "音声エンジンに接続できません" : voice != null && voice.Kind == Kind.Bouyomi ? "棒読みちゃんに接続できません" : "音声を作成できません") + "（" + error.Message + "）。Windowsの音声で読み上げます。");
                 SpeakWithSapi(text);
             }));
         }
@@ -234,6 +264,35 @@ namespace SpeechCastMe
                 response.EnsureSuccessStatusCode();
                 return await response.Content.ReadAsByteArrayAsync();
             }
+        }
+
+        // 棒読みちゃんは /talk で受け取ったら自分で読み上げる。完了は /status が
+        // Idle + キュー空 を報告するまで待つ（キャンセルは generation で打ち切る）。
+        private async void WaitBouyomi(Voice voice, string text, int started)
+        {
+            DateTime sent = DateTime.UtcNow;
+            DateTime deadline = sent.AddMinutes(10);
+            int misses = 0;
+            while (DateTime.UtcNow < deadline)
+            {
+                if (started != generation) return;
+                bool done = false;
+                try
+                {
+                    string json = await probe.GetStringAsync(voice.Url + "/status");
+                    var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+                    object state, queue;
+                    done = data != null
+                        && data.TryGetValue("state", out state) && (string)state == "Idle"
+                        && data.TryGetValue("queue_count", out queue) && Convert.ToInt32(queue) == 0
+                        && (DateTime.UtcNow - sent).TotalMilliseconds >= 400; // 合成より速い完了の誤検知防止
+                    misses = 0;
+                }
+                catch (Exception) { if (++misses >= 5) done = true; }
+                if (done) break;
+                await Task.Delay(200);
+            }
+            owner.BeginInvoke(new Action(delegate { if (started != generation) return; Finish(false); }));
         }
 
         private void Play(byte[] wav, string text)
