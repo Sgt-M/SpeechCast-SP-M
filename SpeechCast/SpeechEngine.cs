@@ -31,7 +31,7 @@ namespace SpeechCastMe
 
     public sealed class SpeechEngine : IDisposable
     {
-        private enum Kind { Sapi, OneCore, Engine, Bouyomi }
+        private enum Kind { Sapi, OneCore, Engine, Bouyomi, BouyomiTcp }
 
         private sealed class Voice
         {
@@ -39,6 +39,7 @@ namespace SpeechCastMe
             public string Id;
             public string Url;
             public int Style;
+            public int Port;
         }
 
         // Label and base URL of the local engines probed for voices.
@@ -50,6 +51,10 @@ namespace SpeechCastMe
 
         // 棒読みちゃん (IrodoriReader) の HTTP 受付。テストで差し替える。
         public static string BouyomiEndpoint = "http://127.0.0.1:50080";
+
+        // 本来の棒読みちゃんの Socket 連携（既定 50001）。IrodoriReader の HTTP が
+        // 無いときこちらを見る。テストで差し替える。
+        public static int BouyomiTcpPort = 50001;
 
         /// <summary>発見の失敗理由などの診断出力（null で無音）。メイン窓のログへ繋ぐ。</summary>
         public static Action<string> DiscoverLog;
@@ -128,7 +133,7 @@ namespace SpeechCastMe
 
         public static bool IsEngineVoiceName(string name)
         {
-            return name != null && (name.StartsWith("棒読みちゃん:", StringComparison.Ordinal) ||
+            return name != null && (name.StartsWith("棒読みちゃん", StringComparison.Ordinal) ||
                 EngineEndpoints.Any(e => name.StartsWith(e.Key + ":", StringComparison.Ordinal)));
         }
 
@@ -174,11 +179,17 @@ namespace SpeechCastMe
             if (DiscoverLog != null && bouyomiRunning) DiscoverLog("棒読みちゃん: 検出");
             if (bouyomiRunning)
                 found.Add(new KeyValuePair<string, Voice>("棒読みちゃん: IrodoriReader", new Voice { Kind = Kind.Bouyomi, Url = BouyomiEndpoint }));
-            var before = names.Where(n => voices[n].Kind == Kind.Engine || voices[n].Kind == Kind.Bouyomi).ToList();
+            else if (TcpBouyomiAlive())
+            {
+                // 本来の棒読みちゃん: Socket 連携（50001）がGetTaskCountに答えれば在る。
+                found.Add(new KeyValuePair<string, Voice>("棒読みちゃん", new Voice { Kind = Kind.BouyomiTcp, Port = BouyomiTcpPort }));
+                if (DiscoverLog != null) DiscoverLog("棒読みちゃん: 検出（Socket " + BouyomiTcpPort + "）");
+            }
+            var before = names.Where(n => voices[n].Kind == Kind.Engine || voices[n].Kind == Kind.Bouyomi || voices[n].Kind == Kind.BouyomiTcp).ToList();
             if (before.SequenceEqual(found.Select(f => f.Key))) return false;
             foreach (string name in before) { voices.Remove(name); names.Remove(name); }
             foreach (var voice in found) if (!voices.ContainsKey(voice.Key)) Add(voice.Key, voice.Value);
-            if (current != null && (current.Kind == Kind.Engine || current.Kind == Kind.Bouyomi) && !voices.ContainsKey(CurrentVoiceName)) current = null;
+            if (current != null && (current.Kind == Kind.Engine || current.Kind == Kind.Bouyomi || current.Kind == Kind.BouyomiTcp) && !voices.ContainsKey(CurrentVoiceName)) current = null;
             return true;
         }
 
@@ -197,6 +208,11 @@ namespace SpeechCastMe
             sapi.SpeakAsyncCancelAll();
             if (busy && cancelledVoice != null && cancelledVoice.Kind == Kind.Bouyomi)
                 _ = Task.Run(async delegate { try { await http.GetAsync(cancelledVoice.Url + "/stop"); } catch (Exception) { } });
+            if (busy && cancelledVoice != null && cancelledVoice.Kind == Kind.BouyomiTcp)
+            {
+                int port = cancelledVoice.Port;
+                _ = Task.Run(delegate { try { TcpSend(port, new byte[] { 0x40, 0x00 }); } catch (Exception) { } }); // 0x0040 残りタスク全消去
+            }
             if (busy) Finish(true);
         }
 
@@ -226,6 +242,14 @@ namespace SpeechCastMe
                         response.EnsureSuccessStatusCode();
                     wav = null;
                 }
+                else if (voice.Kind == Kind.BouyomiTcp)
+                {
+                    // 本来の棒読みちゃん: Socket 連携へ15バイトヘッダ＋UTF-8本文を送る。
+                    int port = voice.Port;
+                    string payload = text;
+                    await Task.Run(() => TcpTalk(port, payload)).ConfigureAwait(false);
+                    wav = null;
+                }
                 else
                     wav = voice.Kind == Kind.OneCore
                         ? await OneCoreVoices.SynthesizeAsync(voice.Id, text, speed).ConfigureAwait(false)
@@ -239,10 +263,11 @@ namespace SpeechCastMe
                 if (error == null)
                 {
                     if (voice != null && voice.Kind == Kind.Bouyomi) { playingText = text; WaitBouyomi(voice, text, started); return; }
+                    if (voice != null && voice.Kind == Kind.BouyomiTcp) { playingText = text; WaitBouyomiTcp(voice.Port, text, started); return; }
                     Play(wav, text); return;
                 }
                 busy = false;
-                if (Failed != null) Failed((voice != null && voice.Kind == Kind.Engine ? "音声エンジンに接続できません" : voice != null && voice.Kind == Kind.Bouyomi ? "棒読みちゃんに接続できません" : "音声を作成できません") + "（" + error.Message + "）。Windowsの音声で読み上げます。");
+                if (Failed != null) Failed((voice != null && voice.Kind == Kind.Engine ? "音声エンジンに接続できません" : voice != null && (voice.Kind == Kind.Bouyomi || voice.Kind == Kind.BouyomiTcp) ? "棒読みちゃんに接続できません" : "音声を作成できません") + "（" + error.Message + "）。Windowsの音声で読み上げます。");
                 SpeakWithSapi(text);
             }));
         }
@@ -293,6 +318,97 @@ namespace SpeechCastMe
                 await Task.Delay(200);
             }
             owner.BeginInvoke(new Action(delegate { if (started != generation) return; Finish(false); }));
+        }
+
+        // 本来の棒読みちゃんは GetTaskCount(0x0130) と GetNowPlaying(0x0120) で
+        // 残りタスクと発声中を返す。両方0になるまで待つ（IrodoriReader の /status 相当）。
+        private async void WaitBouyomiTcp(int port, string text, int started)
+        {
+            DateTime sent = DateTime.UtcNow;
+            DateTime deadline = sent.AddMinutes(10);
+            int misses = 0;
+            while (DateTime.UtcNow < deadline)
+            {
+                if (started != generation) return;
+                bool done = false;
+                try
+                {
+                    int tasks = TcpQuery(port, 0x0130);
+                    int playing = TcpQuery(port, 0x0120);
+                    done = tasks == 0 && playing == 0 && (DateTime.UtcNow - sent).TotalMilliseconds >= 400;
+                    misses = 0;
+                }
+                catch (Exception) { if (++misses >= 5) done = true; }
+                if (done) break;
+                await Task.Delay(200);
+            }
+            owner.BeginInvoke(new Action(delegate { if (started != generation) return; Finish(false); }));
+        }
+
+        private static bool TcpBouyomiAlive()
+        {
+            try { return TcpQuery(BouyomiTcpPort, 0x0130) >= 0; }
+            catch (Exception) { return false; }
+        }
+
+        private static void TcpTalk(int port, string text)
+        {
+            byte[] body = Encoding.UTF8.GetBytes(text ?? "");
+            using (var client = new System.Net.Sockets.TcpClient())
+            {
+                client.SendTimeout = 2000;
+                client.ReceiveTimeout = 2000;
+                client.Connect("127.0.0.1", port);
+                using (var stream = client.GetStream())
+                using (var writer = new BinaryWriter(stream))
+                {
+                    writer.Write((short)0x0001);   // コマンド: 読み上げ
+                    writer.Write((short)-1);       // 速度: 棒読みちゃん側の設定
+                    writer.Write((short)-1);       // 音程: 同上
+                    writer.Write((short)-1);       // 音量: 同上
+                    writer.Write((short)0);        // 声質: 同上
+                    writer.Write((byte)0);         // 文字コード: UTF-8
+                    writer.Write(body.Length);
+                    writer.Write(body);
+                }
+            }
+        }
+
+        private static void TcpSend(int port, byte[] header)
+        {
+            using (var client = new System.Net.Sockets.TcpClient())
+            {
+                client.SendTimeout = 2000;
+                client.ReceiveTimeout = 2000;
+                client.Connect("127.0.0.1", port);
+                using (var stream = client.GetStream())
+                    stream.Write(header, 0, header.Length);
+            }
+        }
+
+        // 2バイトコマンドを送り、応答（0x0130=4バイトのタスク数、それ=1バイトの状態）を読む。
+        private static int TcpQuery(int port, int cmd)
+        {
+            using (var client = new System.Net.Sockets.TcpClient())
+            {
+                client.SendTimeout = 2000;
+                client.ReceiveTimeout = 2000;
+                client.Connect("127.0.0.1", port);
+                using (var stream = client.GetStream())
+                {
+                    stream.Write(new byte[] { (byte)(cmd & 0xFF), (byte)((cmd >> 8) & 0xFF) }, 0, 2);
+                    int size = cmd == 0x0130 ? 4 : 1;
+                    var buffer = new byte[size];
+                    int read = 0;
+                    while (read < size)
+                    {
+                        int got = stream.Read(buffer, read, size - read);
+                        if (got <= 0) break;
+                        read += got;
+                    }
+                    return cmd == 0x0130 ? BitConverter.ToInt32(buffer, 0) : buffer[0];
+                }
+            }
         }
 
         private void Play(byte[] wav, string text)

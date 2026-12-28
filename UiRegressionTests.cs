@@ -123,6 +123,7 @@ class UiRegressionTests
         SoundChecks();
         SpeechChecks();
         BouyomiChecks();
+        BouyomiTcpChecks();
     }
 
     static T Pump<T>(Task<T> task, int milliseconds = 15000)
@@ -251,6 +252,92 @@ class UiRegressionTests
         finally
         {
             SpeechEngine.BouyomiEndpoint = savedEndpoint;
+            listener.Stop();
+        }
+    }
+
+    // Minimal 本来の棒読みちゃん: 15バイトヘッダの Socket 連携。読み上げ(0x0001)を
+    // 受け取ったら数ポーリング分 busy のまま見せ、クエリ(0x0120/0x0130)と消去(0x0040)に答える。
+    static void ServeFakeBouyomiTcp(TcpListener listener, List<string> requests)
+    {
+        int pollsLeft = 0;
+        try
+        {
+            while (true)
+            {
+                using (var client = listener.AcceptTcpClient())
+                using (var stream = client.GetStream())
+                {
+                    var cmdBuf = new byte[2];
+                    int read = 0;
+                    while (read < 2) { int g = stream.Read(cmdBuf, read, 2 - read); if (g <= 0) break; read += g; }
+                    if (read < 2) continue;
+                    int cmd = cmdBuf[0] | (cmdBuf[1] << 8);
+                    if (cmd == 0x0001)
+                    {
+                        var head = new byte[13]; // speed/pitch/volume/voice/enc/len
+                        read = 0;
+                        while (read < 13) { int g = stream.Read(head, read, 13 - read); if (g <= 0) break; read += g; }
+                        int len = head[9] | (head[10] << 8) | (head[11] << 16) | (head[12] << 24);
+                        var body = new byte[len];
+                        read = 0;
+                        while (read < len) { int g = stream.Read(body, read, len - read); if (g <= 0) break; read += g; }
+                        lock (requests) { requests.Add("/talk " + Encoding.UTF8.GetString(body)); pollsLeft = 3; }
+                    }
+                    else if (cmd == 0x0130 || cmd == 0x0120)
+                    {
+                        int answer = pollsLeft > 0 ? 1 : 0;
+                        if (pollsLeft > 0) pollsLeft--;
+                        lock (requests) requests.Add(cmd == 0x0130 ? "/tasks " + answer : "/playing " + answer);
+                        if (cmd == 0x0130) stream.Write(new byte[] { (byte)(answer & 0xFF), 0, 0, 0 }, 0, 4);
+                        else stream.Write(new byte[] { (byte)answer }, 0, 1);
+                    }
+                    else if (cmd == 0x0040)
+                    {
+                        lock (requests) { requests.Add("/clear"); pollsLeft = 0; }
+                    }
+                }
+            }
+        }
+        catch (Exception) { } // listener stopped
+    }
+
+    static void BouyomiTcpChecks()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var requests = new List<string>();
+        new Thread(() => ServeFakeBouyomiTcp(listener, requests)) { IsBackground = true }.Start();
+        string savedEndpoint = SpeechEngine.BouyomiEndpoint;
+        int savedPort = SpeechEngine.BouyomiTcpPort;
+        SpeechEngine.BouyomiEndpoint = "http://127.0.0.1:1"; // HTTP 発見を死なせて Socket 側だけを見せる
+        SpeechEngine.BouyomiTcpPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+        try
+        {
+            using (var engine = new SpeechEngine())
+            {
+                Check(Pump(engine.RefreshEngineVoicesAsync()) && engine.VoiceNames.Contains("棒読みちゃん"), "plain bouyomi-chan is discovered over the socket protocol");
+                engine.Volume = 0;
+                Check(engine.SelectVoice("棒読みちゃん") && SpeakAndWait(engine, "ソケットテスト"), "socket bouyomi voice speaks and completes when tasks drain");
+                lock (requests)
+                    Check(requests.Any(r => r.StartsWith("/talk ") && r.EndsWith("ソケットテスト")), "the reply text reaches bouyomi-chan as a socket talk packet");
+                int completions = 0; bool cancelled = false;
+                engine.SpeakCompleted += (s, e) => { completions++; cancelled = e.Cancelled; };
+                engine.SpeakAsync("停止テスト");
+                engine.SpeakAsyncCancelAll();
+                for (int i = 0; i < 100; i++) { Application.DoEvents(); Thread.Sleep(5); }
+                Check(completions == 1 && cancelled, "cancelling a socket bouyomi request completes once as cancelled");
+                lock (requests) Check(requests.Contains("/clear"), "cancel sends the clear-all command (0x0040)");
+                listener.Stop();
+                string failure = null;
+                engine.Failed += message => failure = message;
+                Check(SpeakAndWait(engine, "落ちたテスト") && failure != null && failure.Contains("棒読みちゃんに接続できません"), "socket bouyomi failure falls back to the Windows voice");
+            }
+        }
+        finally
+        {
+            SpeechEngine.BouyomiEndpoint = savedEndpoint;
+            SpeechEngine.BouyomiTcpPort = savedPort;
             listener.Stop();
         }
     }
