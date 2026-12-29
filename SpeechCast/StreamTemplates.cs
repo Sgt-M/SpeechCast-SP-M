@@ -35,6 +35,8 @@ namespace SpeechCastMe
             public FontStyle BodyStyle = FontStyle.Regular;
             // The user's 上書きフォント ("" = the skin's own face); panel skins use it for body and meta.
             public string UserFace;
+            // 1 = the skin's own fill alpha; lower = the transparency slider fades the panel.
+            public float BgScale = 1F;
         }
 
         // The panel look, with the user's text-color overrides applied ("" keeps the skin's own color).
@@ -46,6 +48,8 @@ namespace SpeechCastMe
                 ApplyOverrides(look, config.StreamTextColorHtml, config.StreamMetaColorHtml);
                 // 上書きフォント: the picker's font replaces the skin's own face when ticked.
                 if (config.StreamOverrideFont && !string.IsNullOrEmpty(config.StreamFontName)) look.UserFace = config.StreamFontName;
+                // 背景の透明度: panel 塗り（PersonFill 含め）のアルファを薄める。0 = スキン既定。
+                look.BgScale = Math.Max(0F, Math.Min(1F, (100F - config.StreamBackgroundTransparency) / 100F));
             }
             return look;
         }
@@ -141,6 +145,13 @@ namespace SpeechCastMe
             return string.IsNullOrEmpty(html) ? Color.Empty : FormFreeTelop.ParseColor(html, Color.Empty);
         }
 
+        // BgScale scales a fill's alpha for the background-transparency slider; 1 keeps the color.
+        private static Color ScaleAlpha(Color c, float scale)
+        {
+            if (scale >= 0.999F) return c;
+            return Color.FromArgb(Math.Max(0, Math.Min(255, (int)(c.A * scale))), c.R, c.G, c.B);
+        }
+
         // Newest comment at the bottom; each comment a panel sized to its text (or the full width).
         private static void Panels(Graphics g, Look look, IList<Response> responses, Size size, Func<Response, string> header,
             string fontName, float pixels, int inset, int gap, StringFormat format, IntroLayer intro)
@@ -177,7 +188,7 @@ namespace SpeechCastMe
                     bool right = look.Tail && (PersonColor(response, 0.5).GetHue() % 2F) < 1F;
                     float left = right ? size.Width - inset - w - tail : inset + tail;
                     var box = new RectangleF(left, bottom - h, w, h);
-                    var fill = look.PersonFill ? person : look.Fill;
+                    var fill = ScaleAlpha(look.PersonFill ? person : look.Fill, look.BgScale);
                     Panel(d, look, box, fill, look.PersonAccent ? person : look.Accent, right);
                     float x = box.X + padX + bar, y = box.Y + padY;
                     if (meta.Length > 0)
@@ -190,7 +201,7 @@ namespace SpeechCastMe
                                 // The speaker's name in its own small window across the top edge.
                                 var tab = new RectangleF(box.X + 14F, box.Y - metaSize.Height * 0.6F - 3F, metaSize.Width + 16F, metaSize.Height + 6F);
                                 using (var tabPath = ToolbarIcons.RoundRect(tab.X, tab.Y, tab.Width, tab.Height, 4F))
-                                using (var tabFill = new SolidBrush(look.Fill))
+                                using (var tabFill = new SolidBrush(ScaleAlpha(look.Fill, look.BgScale)))
                                 using (var tabEdge = new Pen(look.Edge, 2F))
                                 { d.FillPath(tabFill, tabPath); d.DrawPath(tabEdge, tabPath); }
                                 d.DrawString(meta, metaFont, metaBrush, new RectangleF(tab.X + 8F, tab.Y + 3F, metaSize.Width + 2, metaSize.Height + 2), format);
@@ -231,7 +242,7 @@ namespace SpeechCastMe
                     for (int i = 4; i >= 1; i--)
                         using (var glow = new Pen(Color.FromArgb(22 * (5 - i), look.Glow), look.EdgeWidth + i * 2.4F)) g.DrawPath(glow, path);
                 if (look.Fill2 != Color.Empty)
-                    using (var gradient = new LinearGradientBrush(box, fill, look.Fill2, 90F)) g.FillPath(gradient, path);
+                    using (var gradient = new LinearGradientBrush(box, fill, ScaleAlpha(look.Fill2, look.BgScale), 90F)) g.FillPath(gradient, path);
                 else using (var brush = new SolidBrush(fill)) g.FillPath(brush, path);
                 if (look.Edge != Color.Empty) using (var edge = new Pen(look.Edge, look.EdgeWidth)) g.DrawPath(edge, path);
                 if (look.DoubleEdge)

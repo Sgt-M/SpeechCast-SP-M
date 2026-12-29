@@ -42,7 +42,7 @@ namespace SpeechCastMe
             return string.Join("|", progress < 1F ? ((int)(progress * 24)).ToString() : "-", responses == null ? 0 : responses.Count, last == null ? "" : last.Number + last.RawText, responses != null && responses.Count > 0 ? responses[0].Number : 0,
                 config.StreamFontName, config.StreamFontSize, config.CommentFontSize, config.CommentLayout,
                 config.StreamShowNumber, config.StreamShowName, config.StreamShowDate, config.StreamShowTime, config.StreamShowID, config.StreamTemplate,
-                config.StreamTextColorHtml, config.StreamMetaColorHtml, config.StreamOverrideFont);
+                config.StreamTextColorHtml, config.StreamMetaColorHtml, config.StreamOverrideFont, config.StreamBackgroundTransparency);
         }
 
         // The newest comment slides in for IntroMilliseconds after it arrives.

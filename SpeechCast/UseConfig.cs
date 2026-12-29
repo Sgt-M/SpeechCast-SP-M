@@ -35,6 +35,7 @@ namespace SpeechCastMe
         public string StreamMetaColorHtml = "";
         // Font override for the stream window: true = every skin uses 上書きフォント, false = each skin's own face.
         public bool StreamOverrideFont = false;
+        public int StreamBackgroundTransparency = 0; // %, 0 = スキンの自前の不透明度のまま
         public bool CommentShowNumber = true;
         public bool CommentShowName = false;
         public bool CommentShowDate = false;

@@ -768,6 +768,26 @@ class UiRegressionTests
         string keyAfter = (string)renderKey.Invoke(null, new object[] { FormMain.UserConfig, responses, 1F });
         Check(keyBefore != keyAfter, "color overrides are part of the stream render key");
         FormMain.UserConfig.StreamMetaColorHtml = "";
+        // 背景の透明度: panel 涂りのアルファを薄める（0 = スキン既定）。レンダーキーにも入る。
+        string skinTemplate = FormMain.UserConfig.StreamTemplate;
+        int skinTransparency = FormMain.UserConfig.StreamBackgroundTransparency;
+        FormMain.UserConfig.StreamTemplate = "washi";
+        FormMain.UserConfig.StreamBackgroundTransparency = 0;
+        string keyOpaque = (string)renderKey.Invoke(null, new object[] { FormMain.UserConfig, responses, 1F });
+        FormMain.UserConfig.StreamBackgroundTransparency = 70;
+        string keyFaded = (string)renderKey.Invoke(null, new object[] { FormMain.UserConfig, responses, 1F });
+        Check(keyOpaque != keyFaded, "background transparency is part of the stream render key");
+        using (var fadedFrame = (Bitmap)render.Invoke(null, new object[] { responses, new Size(400, 300) }))
+        {
+            FormMain.UserConfig.StreamBackgroundTransparency = 0;
+            using (var solidFrame = (Bitmap)render.Invoke(null, new object[] { responses, new Size(400, 300) }))
+            {
+                long alphaSum(Bitmap b) { long n = 0; for (int y = 0; y < b.Height; y += 2) for (int x = 0; x < b.Width; x += 2) n += b.GetPixel(x, y).A; return n; }
+                Check(alphaSum(solidFrame) > alphaSum(fadedFrame), "fading the background lowers the total alpha of the rendered comments");
+            }
+        }
+        FormMain.UserConfig.StreamBackgroundTransparency = skinTransparency;
+        FormMain.UserConfig.StreamTemplate = skinTemplate;
         overlay.Location = new Point(overlay.Left + 7, overlay.Top + 5);
         var moved = overlay.Bounds;
         typeof(FormMain).GetMethod("ToggleStreamMode", flags).Invoke(form, null);

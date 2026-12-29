@@ -30,6 +30,8 @@ namespace SpeechCastMe
         private CheckBox streamIntro;
         // When on, the picker's font replaces each skin's own face (和風, ターミナル, RPG...).
         private CheckBox streamOverrideFont;
+        private TrackBar streamBackgroundTransparency;
+        private Label streamBackgroundTransparencyText;
         private static readonly int[] StreamSizes = { 0, 14, 16, 18, 20, 24, 28, 32, 40, 48 };
         // ガジェット
         private RadioButton gadgetDark, gadgetLight;
@@ -142,6 +144,13 @@ namespace SpeechCastMe
             streamColorReset.Click += delegate { SetStreamColor(streamTextColorButton, ""); SetStreamColor(streamMetaColorButton, ""); };
             stream.Controls.AddRange(new Control[] { streamTextColorButton, streamMetaColorButton, streamColorReset });
             y += 36;
+            // Panel background transparency: 0 keeps each skin's own fill alpha; higher fades it toward see-through.
+            stream.Controls.Add(Caption("背景の透明度", 12, y + 6));
+            streamBackgroundTransparency = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, BackColor = TabBodyColor(), Left = 130, Top = y, Width = 220 };
+            streamBackgroundTransparencyText = new Label { Left = 356, Top = y + 6, Width = 60 };
+            streamBackgroundTransparency.ValueChanged += delegate { streamBackgroundTransparencyText.Text = streamBackgroundTransparency.Value + "%"; };
+            stream.Controls.AddRange(new Control[] { streamBackgroundTransparency, streamBackgroundTransparencyText });
+            y += 40;
             streamIntro = new CheckBox { Text = "新着をスライドで表示する", Left = 20, Top = y, AutoSize = true };
             stream.Controls.Add(streamIntro);
             y += 34;
@@ -294,6 +303,8 @@ namespace SpeechCastMe
             streamFontName = string.IsNullOrEmpty(c.StreamFontName) ? BundledFont.FamilyName : c.StreamFontName;
             ShowFontName(streamFontButton, streamFontName);
             streamOverrideFont.Checked = c.StreamOverrideFont;
+            streamBackgroundTransparency.Value = Math.Max(0, Math.Min(100, c.StreamBackgroundTransparency));
+            streamBackgroundTransparencyText.Text = streamBackgroundTransparency.Value + "%";
             int sizeIndex = Array.IndexOf(StreamSizes, c.StreamFontSize);
             if (sizeIndex < 0) { streamSize.Items.Add(c.StreamFontSize + " px"); sizeIndex = streamSize.Items.Count - 1; }
             streamSize.SelectedIndex = sizeIndex;
@@ -346,6 +357,7 @@ namespace SpeechCastMe
 
             c.StreamFontName = streamFontName;
             c.StreamOverrideFont = streamOverrideFont.Checked;
+            c.StreamBackgroundTransparency = streamBackgroundTransparency.Value;
             int index = streamSize.SelectedIndex;
             if (index >= 0 && index < StreamSizes.Length) c.StreamFontSize = StreamSizes[index];
             c.StreamShowNumber = streamFields[0].Checked; c.StreamShowName = streamFields[1].Checked; c.StreamShowDate = streamFields[2].Checked;
