@@ -814,6 +814,26 @@ class UiRegressionTests
                 Check(inkSolidSum > 0 && inkFadedSum < inkSolidSum, "outline skin fades its text with the transparency slider");
             }
         }
+        // 縁取り（背景つき）: the plate fades with the slider; the text and its outline keep their colors.
+        FormMain.UserConfig.StreamTemplate = "outlinebg";
+        FormMain.UserConfig.StreamBackgroundTransparency = 0;
+        using (var plateSolid = (Bitmap)render.Invoke(null, new object[] { responses, new Size(400, 300) }))
+        {
+            FormMain.UserConfig.StreamBackgroundTransparency = 80;
+            using (var plateFaded = (Bitmap)render.Invoke(null, new object[] { responses, new Size(400, 300) }))
+            {
+                Color cornerSolid = plateSolid.GetPixel(6, 6), cornerFaded = plateFaded.GetPixel(6, 6);
+                Check(cornerSolid.A == 220 && cornerFaded.A < cornerSolid.A, "outline-with-background plate fades with the slider");
+                int whiteSolid = 0, whiteFaded = 0;
+                for (int y = 0; y < 300; y += 2) for (int x = 0; x < 400; x += 2)
+                {
+                    Color cs = plateSolid.GetPixel(x, y), cf = plateFaded.GetPixel(x, y);
+                    if (cs.R > 240 && cs.G > 240 && cs.B > 240 && cs.A > 200) whiteSolid++;
+                    if (cf.R > 240 && cf.G > 240 && cf.B > 240 && cf.A > 200) whiteFaded++;
+                }
+                Check(whiteSolid > 100 && whiteFaded >= whiteSolid, "outline-with-background text keeps its color while the plate fades");
+            }
+        }
         FormMain.UserConfig.StreamBackgroundTransparency = skinTransparency;
         FormMain.UserConfig.StreamTemplate = skinTemplate;
         overlay.Location = new Point(overlay.Left + 7, overlay.Top + 5);

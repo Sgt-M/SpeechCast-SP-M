@@ -75,7 +75,9 @@ namespace SpeechCastMe
                 string fontName = string.IsNullOrEmpty(config.StreamFontName) ? BundledFont.FamilyName : config.StreamFontName;
                 using (var intro = introProgress < 1F && responses.Count > 0 ? new IntroLayer(size, introProgress, g) : null)
                 {
-                if (!string.IsNullOrEmpty(config.StreamTemplate) && config.StreamTemplate != StreamTemplates.Outline)
+                if (!string.IsNullOrEmpty(config.StreamTemplate)
+                    && config.StreamTemplate != StreamTemplates.Outline
+                    && config.StreamTemplate != StreamTemplates.OutlineBg)
                 {
                     StreamTemplates.Draw(g, config.StreamTemplate, responses, size, r => Header(r, config), fontName, pixels, inset, Gap, intro, config);
                     return bitmap;
@@ -83,8 +85,23 @@ namespace SpeechCastMe
                 var body = Style(fontName, pixels, FormFreeTelop.ParseColor(config.StreamTextColorHtml, Color.White));
                 var meta = Style(fontName, pixels * 0.78F, FormFreeTelop.ParseColor(config.StreamMetaColorHtml, Color.FromArgb(214, 222, 233)));
                 // 縁取り skin に背景パネルはないので、透明度スライダーは文字と縁取りのアルファに効く。
-                float inkScale = Math.Max(0F, Math.Min(1F, (100F - config.StreamBackgroundTransparency) / 100F));
+                // （縁取り（背景つき）は板が背景なのでここでは文字を薄めない。）
+                float inkScale = config.StreamTemplate == StreamTemplates.OutlineBg
+                    ? 1F
+                    : Math.Max(0F, Math.Min(1F, (100F - config.StreamBackgroundTransparency) / 100F));
                 if (inkScale < 0.999F) { ScaleInk(body, inkScale); ScaleInk(meta, inkScale); }
+                // 縁取り（背景つき）: a dark plate behind the text; the slider fades only this plate.
+                if (config.StreamTemplate == StreamTemplates.OutlineBg)
+                {
+                    int plateAlpha = (int)(220F * Math.Max(0F, Math.Min(1F, (100F - config.StreamBackgroundTransparency) / 100F)));
+                    if (plateAlpha > 0)
+                    {
+                        var plate = new RectangleF(2F, 2F, size.Width - 4F, size.Height - 4F);
+                        using (var platePath = ToolbarIcons.RoundRect(plate.X, plate.Y, plate.Width, plate.Height, 10F))
+                        using (var plateBrush = new SolidBrush(Color.FromArgb(plateAlpha, 12, 14, 18)))
+                            g.FillPath(plateBrush, platePath);
+                    }
+                }
                 int width = size.Width - inset * 2;
                 int bottom = size.Height - inset;
                 using (var format = (StringFormat)StringFormat.GenericTypographic.Clone())

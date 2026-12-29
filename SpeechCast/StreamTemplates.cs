@@ -12,10 +12,12 @@ namespace SpeechCastMe
     internal static class StreamTemplates
     {
         public const string Outline = "outline";
+        // 縁取り＋半透明の背景板: the slider fades the plate, never the text or its outline.
+        public const string OutlineBg = "outlinebg";
 
         // id, menu name; the order of the menu.
         internal static readonly string[][] Catalog = {
-            new[] { "outline", "縁取り" }, new[] { "bubble", "吹き出し" }, new[] { "card", "カード" }, new[] { "neon", "ネオン" },
+            new[] { "outline", "縁取り" }, new[] { "outlinebg", "縁取り（背景つき）" }, new[] { "bubble", "吹き出し" }, new[] { "card", "カード" }, new[] { "neon", "ネオン" },
             new[] { "vertical", "縦書き" }, new[] { "chat", "チャット" }, new[] { "talk", "トーク" }, new[] { "pop", "ポップ" },
             new[] { "washi", "和風" }, new[] { "terminal", "ターミナル" }, new[] { "rpg", "RPG（黒）" }, new[] { "rpgblue", "RPG（青）" }, new[] { "glass", "ガラス" } };
 
