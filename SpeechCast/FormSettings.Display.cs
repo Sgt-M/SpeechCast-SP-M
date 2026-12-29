@@ -32,6 +32,7 @@ namespace SpeechCastMe
         private CheckBox streamOverrideFont;
         private TrackBar streamBackgroundTransparency;
         private Label streamBackgroundTransparencyText;
+        private Label streamTransparencyHint;
         private static readonly int[] StreamSizes = { 0, 14, 16, 18, 20, 24, 28, 32, 40, 48 };
         // ガジェット
         private RadioButton gadgetDark, gadgetLight;
@@ -134,6 +135,7 @@ namespace SpeechCastMe
             stream.Controls.Add(Caption("スキン", 12, y + 4));
             streamSkin = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 130, Top = y, Width = 160 };
             foreach (var entry in StreamTemplates.Catalog) streamSkin.Items.Add(entry[1]);
+            streamSkin.SelectedIndexChanged += delegate { UpdateTransparencyHint(); };
             stream.Controls.Add(streamSkin);
             y += 36;
             // Text colors over any skin: "" keeps the skin's own color (shown as スキン既定).
@@ -149,7 +151,8 @@ namespace SpeechCastMe
             streamBackgroundTransparency = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, BackColor = TabBodyColor(), Left = 130, Top = y, Width = 220 };
             streamBackgroundTransparencyText = new Label { Left = 356, Top = y + 6, Width = 60 };
             streamBackgroundTransparency.ValueChanged += delegate { streamBackgroundTransparencyText.Text = streamBackgroundTransparency.Value + "%"; };
-            stream.Controls.AddRange(new Control[] { streamBackgroundTransparency, streamBackgroundTransparencyText });
+            streamTransparencyHint = new Label { Left = 424, Top = y + 6, AutoSize = true };
+            stream.Controls.AddRange(new Control[] { streamBackgroundTransparency, streamBackgroundTransparencyText, streamTransparencyHint });
             y += 40;
             streamIntro = new CheckBox { Text = "新着をスライドで表示する", Left = 20, Top = y, AutoSize = true };
             stream.Controls.Add(streamIntro);
@@ -310,8 +313,13 @@ namespace SpeechCastMe
             streamSize.SelectedIndex = sizeIndex;
             SetChecks(streamFields, c.StreamShowNumber, c.StreamShowName, c.StreamShowDate, c.StreamShowTime, c.StreamShowID);
             streamSkin.SelectedIndex = Math.Max(0, Array.FindIndex(StreamTemplates.Catalog, e => e[0] == c.StreamTemplate));
-            SetStreamColor(streamTextColorButton, c.StreamTextColorHtml ?? "");
-            SetStreamColor(streamMetaColorButton, c.StreamMetaColorHtml ?? "");
+            // 上書き色はローカル変数にも入れる: SetStreamColor はスウォッチを描くだけで、
+            // 保存時（GetUserConfig）はこのローカルを読むため。描画だけだと開き直すだけで消える。
+            streamTextColorHtml = c.StreamTextColorHtml ?? "";
+            streamMetaColorHtml = c.StreamMetaColorHtml ?? "";
+            SetStreamColor(streamTextColorButton, streamTextColorHtml);
+            SetStreamColor(streamMetaColorButton, streamMetaColorHtml);
+            UpdateTransparencyHint();
             streamIntro.Checked = c.StreamIntro;
 
             gadgetLight.Checked = c.GadgetTheme == "light";
@@ -497,6 +505,14 @@ namespace SpeechCastMe
             };
             button.MouseUp += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Right) { set(""); SetStreamColor(button, ""); } };
             return button;
+        }
+
+        // Panelless skins (縁取り/縦書き/チャット) have nothing for the slider to fade.
+        private void UpdateTransparencyHint()
+        {
+            if (streamTransparencyHint == null || streamSkin == null) return;
+            string template = streamSkin.SelectedIndex >= 0 ? StreamTemplates.Catalog[streamSkin.SelectedIndex][0] : null;
+            streamTransparencyHint.Text = StreamTemplates.IsOutlinedSkin(template) ? "このスキンは背景パネルなし" : "";
         }
 
         // Paint the swatch and label for a stream color ("" = skin default).

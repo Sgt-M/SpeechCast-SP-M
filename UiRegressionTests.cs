@@ -488,6 +488,18 @@ class UiRegressionTests
                 settings.GetUserConfig(FormMain.UserConfig);
                 Check(FormMain.UserConfig.AudioMode == AudioNotificationMode.Sound && !((Control)Field(settings,"checkBoxPlaySoundSync")).Visible, "settings use the same exclusive modes without speech synchronization");
             }
+            using (var settingsRound = new FormSettings())
+            {
+                var saved = new UserConfig();
+                saved.StreamTextColorHtml = "#FF0000";
+                saved.StreamMetaColorHtml = "#00FF00";
+                saved.StreamBackgroundTransparency = 40;
+                settingsRound.SetUserConfig(saved);
+                var back = new UserConfig();
+                settingsRound.GetUserConfig(back);
+                Check(back.StreamTextColorHtml == "#FF0000" && back.StreamMetaColorHtml == "#00FF00", "stream color overrides survive a settings open/close round trip");
+                Check(back.StreamBackgroundTransparency == 40, "background transparency survives a settings round trip");
+            }
             form.Width = 240;
             Application.DoEvents();
             Check(form.Width == 240, "reorganized toolbar still permits narrow window");
