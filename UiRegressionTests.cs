@@ -718,6 +718,18 @@ class UiRegressionTests
         int exStyle = GetWindowLong(overlay.Handle, -20);
         Check((exStyle & 0x80000) != 0 && (exStyle & 0x20) != 0, "stream window is layered and click-through");
         Check((bool)overlay.GetType().GetProperty("LastUpdateSucceeded", flags).GetValue(overlay, null), "stream window accepts its per-pixel alpha frame");
+        // The 表示設定 menu carries the background-transparency slider row.
+        ToolStripControlHost transparencyHost = null;
+        foreach (ToolStripItem item in ((ToolStripDropDownButton)((MenuStrip)Field(form, "menuStrip1")).Items["streamLookButton"]).DropDown.Items)
+            if (item is ToolStripControlHost) transparencyHost = (ToolStripControlHost)item;
+        Check(transparencyHost != null && transparencyHost.Control is Panel, "display-settings menu carries a background transparency slider row");
+        if (transparencyHost != null)
+        {
+            var bar = (TrackBar)transparencyHost.Control.Controls[1];
+            bar.Value = 55;
+            Check(FormMain.UserConfig.StreamBackgroundTransparency == 55 && ((Label)transparencyHost.Control.Controls[2]).Text == "55%", "the menu slider writes the transparency setting live");
+            bar.Value = 0;
+        }
         var render = Array.Find(overlay.GetType().GetMethods(BindingFlags.NonPublic | BindingFlags.Static), m => m.Name == "RenderFrame" && m.GetParameters().Length == 2);
         var responses = Field(form, "responses");
         using (var frame = (Bitmap)render.Invoke(null, new object[] { responses, new Size(400, 300) }))

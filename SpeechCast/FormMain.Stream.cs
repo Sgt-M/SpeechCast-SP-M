@@ -1,5 +1,6 @@
 // Stream comments window, opened next to the main window, 2026-10-19. GPLv2.
 // The main window stays usable; the overlay's hover bar can close, move and resize it.
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -13,6 +14,9 @@ namespace SpeechCastMe
         private OverlayHoverBar streamBar;
         private ToolStripMenuItem streamTextColorItem, streamMetaColorItem; // 文字の色 submenu with swatches
         private ToolStripMenuItem streamOverrideFontItem;                  // 上書きフォントを使う toggle
+        private ToolStripControlHost streamTransparencyHost;               // 表示設定 menu: the slider row
+        private TrackBar streamTransparencyBar;
+        private Label streamTransparencyValue;
 
         internal bool IsStreamMode { get { return streamOverlay != null; } }
 
@@ -82,12 +86,30 @@ namespace SpeechCastMe
                 skins.DropDownItems.Add(item);
             }
             items.Add(skins);
+            items.Add(new ToolStripSeparator());
+            // 背景の透明度: a slider row right in this menu (same setting as the 配信 tab).
+            var transparencyRow = new Panel { Width = 300, Height = 30 };
+            var transparencyLabel = new Label { Text = "背景の透明度", Left = 6, Top = 8, AutoSize = true };
+            streamTransparencyBar = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Left = 112, Top = 2, Width = 150 };
+            streamTransparencyValue = new Label { Left = 266, Top = 8, Width = 34, Text = "0%" };
+            streamTransparencyBar.ValueChanged += delegate {
+                streamTransparencyValue.Text = streamTransparencyBar.Value + "%";
+                if (UserConfig != null) { UserConfig.StreamBackgroundTransparency = streamTransparencyBar.Value; RefreshStream(); }
+            };
+            transparencyRow.Controls.AddRange(new Control[] { transparencyLabel, streamTransparencyBar, streamTransparencyValue });
+            streamTransparencyHost = new ToolStripControlHost(transparencyRow) { AutoSize = false, Width = 300, Height = 30 };
+            items.Add(streamTransparencyHost);
             owner.Opening += delegate {
                 string current = UserConfig == null || string.IsNullOrEmpty(UserConfig.StreamTemplate) ? StreamTemplates.Outline : UserConfig.StreamTemplate;
                 foreach (var item in choices) item.Checked = (string)item.Tag == current;
                 intro.Checked = UserConfig != null && UserConfig.StreamIntro;
                 foreach (var item in sizes) item.Checked = UserConfig != null && (int)item.Tag == UserConfig.StreamFontSize;
                 foreach (var item in fieldItems) item.Checked = StreamField((string)item.Tag);
+                if (streamTransparencyBar != null && UserConfig != null)
+                {
+                    streamTransparencyBar.Value = Math.Max(0, Math.Min(100, UserConfig.StreamBackgroundTransparency));
+                    streamTransparencyValue.Text = streamTransparencyBar.Value + "%";
+                }
                 SyncStreamLookItems();
             };
         }
