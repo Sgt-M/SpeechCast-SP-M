@@ -728,6 +728,10 @@ class UiRegressionTests
             var bar = (TrackBar)transparencyHost.Control.Controls[1];
             bar.Value = 55;
             Check(FormMain.UserConfig.StreamBackgroundTransparency == 55 && ((Label)transparencyHost.Control.Controls[2]).Text == "55%", "the menu slider writes the transparency setting live");
+            typeof(FormMain).GetMethod("ApplyWindowTheme", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(form, null);
+            object wt = Field(form, "windowTheme");
+            Color themeText = (Color)wt.GetType().GetField("Text").GetValue(wt);
+            Check(((Label)transparencyHost.Control.Controls[0]).ForeColor == themeText && ((Label)transparencyHost.Control.Controls[2]).ForeColor == themeText, "the menu slider row's labels follow the window theme");
             bar.Value = 0;
         }
         var render = Array.Find(overlay.GetType().GetMethods(BindingFlags.NonPublic | BindingFlags.Static), m => m.Name == "RenderFrame" && m.GetParameters().Length == 2);

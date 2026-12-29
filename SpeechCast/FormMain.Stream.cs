@@ -16,7 +16,7 @@ namespace SpeechCastMe
         private ToolStripMenuItem streamOverrideFontItem;                  // 上書きフォントを使う toggle
         private ToolStripControlHost streamTransparencyHost;               // 表示設定 menu: the slider row
         private TrackBar streamTransparencyBar;
-        private Label streamTransparencyValue;
+        private Label streamTransparencyLabel, streamTransparencyValue;
 
         internal bool IsStreamMode { get { return streamOverlay != null; } }
 
@@ -89,14 +89,14 @@ namespace SpeechCastMe
             items.Add(new ToolStripSeparator());
             // 背景の透明度: a slider row right in this menu (same setting as the 配信 tab).
             var transparencyRow = new Panel { Width = 300, Height = 30 };
-            var transparencyLabel = new Label { Text = "背景の透明度", Left = 6, Top = 8, AutoSize = true };
+            streamTransparencyLabel = new Label { Text = "背景の透明度", Left = 6, Top = 8, AutoSize = true };
             streamTransparencyBar = new TrackBar { Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Left = 112, Top = 2, Width = 150 };
             streamTransparencyValue = new Label { Left = 266, Top = 8, Width = 34, Text = "0%" };
             streamTransparencyBar.ValueChanged += delegate {
                 streamTransparencyValue.Text = streamTransparencyBar.Value + "%";
                 if (UserConfig != null) { UserConfig.StreamBackgroundTransparency = streamTransparencyBar.Value; RefreshStream(); }
             };
-            transparencyRow.Controls.AddRange(new Control[] { transparencyLabel, streamTransparencyBar, streamTransparencyValue });
+            transparencyRow.Controls.AddRange(new Control[] { streamTransparencyLabel, streamTransparencyBar, streamTransparencyValue });
             streamTransparencyHost = new ToolStripControlHost(transparencyRow) { AutoSize = false, Width = 300, Height = 30 };
             items.Add(streamTransparencyHost);
             owner.Opening += delegate {
@@ -109,6 +109,9 @@ namespace SpeechCastMe
                 {
                     streamTransparencyBar.Value = Math.Max(0, Math.Min(100, UserConfig.StreamBackgroundTransparency));
                     streamTransparencyValue.Text = streamTransparencyBar.Value + "%";
+                    // The theme walk covers the row, but keep it readable even before one runs.
+                    streamTransparencyLabel.ForeColor = windowTheme.Text;
+                    streamTransparencyValue.ForeColor = windowTheme.Text;
                 }
                 SyncStreamLookItems();
             };

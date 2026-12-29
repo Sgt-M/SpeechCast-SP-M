@@ -83,6 +83,14 @@ namespace SpeechCastMe
                 host.Control.BackColor = theme.Window;
                 var slider = host.Control as Controls.ThemedTrackBar;
                 if (slider != null) slider.Palette = theme; // the same drawn slider in every theme
+                // Hosted rows (the transparency slider) carry their own labels: keep them readable
+                // on light and dark windows alike.
+                foreach (Control inner in host.Control.Controls)
+                {
+                    inner.BackColor = theme.Window;
+                    var label = inner as Label;
+                    if (label != null) label.ForeColor = theme.Text;
+                }
                 return;
             }
             var dropDown = item as ToolStripDropDownItem;
