@@ -1908,6 +1908,7 @@ namespace SpeechCastMe
             toolStripTrackBarVoiceVolume.Value = UserConfig.SpeakingVolume;
             toolStripTrackBarPlayVolume.Value = UserConfig.PlayVolume;
             synthesizer.Volume = UserConfig.SpeakingVolume;
+            SyncRateSlider();
             myToolStripPlay.GripStyle = ToolStripGripStyle.Hidden;
             myToolStripUrl.GripStyle = ToolStripGripStyle.Hidden;
             myToolStripVoice.GripStyle = ToolStripGripStyle.Hidden;
@@ -1967,6 +1968,7 @@ namespace SpeechCastMe
                 if (formSettings.ShowDialog(this) == DialogResult.OK)
                 {
                     formSettings.GetUserConfig(UserConfig);
+                    SyncRateSlider();
                     if (!UserConfig.AutoReloadAlertCaption) CaptionTextBuffer = "";
                     FormCaption.Instance.Refresh();
                     notificationPlayer.Stop();

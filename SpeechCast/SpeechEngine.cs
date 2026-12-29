@@ -238,7 +238,9 @@ namespace SpeechCastMe
                 if (voice.Kind == Kind.Bouyomi)
                 {
                     // 棒読みちゃん側で再生する。ここではqueuingだけで、完了は /status 待ちで知る。
-                    using (var response = await http.GetAsync(voice.Url + "/talk?text=" + Uri.EscapeDataString(text)))
+                    // 速度: rate 0 = 相手の既定 (-1 を送らない)、それ以外はパーセントで上書き。
+                    string speedQuery = rate == 0 ? "" : "&speed=" + BouyomiSpeedPercent(rate);
+                    using (var response = await http.GetAsync(voice.Url + "/talk?text=" + Uri.EscapeDataString(text) + speedQuery))
                         response.EnsureSuccessStatusCode();
                     wav = null;
                 }
@@ -247,7 +249,8 @@ namespace SpeechCastMe
                     // 本来の棒読みちゃん: Socket 連携へ15バイトヘッダ＋UTF-8本文を送る。
                     int port = voice.Port;
                     string payload = text;
-                    await Task.Run(() => TcpTalk(port, payload)).ConfigureAwait(false);
+                    short tcpSpeed = rate == 0 ? (short)-1 : (short)BouyomiSpeedPercent(rate);
+                    await Task.Run(() => TcpTalk(port, payload, tcpSpeed)).ConfigureAwait(false);
                     wav = null;
                 }
                 else
@@ -351,7 +354,15 @@ namespace SpeechCastMe
             catch (Exception) { return false; }
         }
 
-        private static void TcpTalk(int port, string text)
+        // 棒読みちゃんの読み上げ速度はパーセント（-1 = 相手の既定）。
+        // 内の速度 scale（-10..10、SAPI 相当）を Math.Pow(3, rate/10) でパーセントへ写す。
+        internal static int BouyomiSpeedPercent(int rate)
+        {
+            double percent = 100.0 * Math.Pow(3.0, rate / 10.0);
+            return Math.Max(50, Math.Min(300, (int)Math.Round(percent)));
+        }
+
+        private static void TcpTalk(int port, string text, short speed)
         {
             byte[] body = Encoding.UTF8.GetBytes(text ?? "");
             using (var client = new System.Net.Sockets.TcpClient())
@@ -363,7 +374,7 @@ namespace SpeechCastMe
                 using (var writer = new BinaryWriter(stream))
                 {
                     writer.Write((short)0x0001);   // コマンド: 読み上げ
-                    writer.Write((short)-1);       // 速度: 棒読みちゃん側の設定
+                    writer.Write(speed);            // 速度: -1 = 棒読みちゃん側の設定
                     writer.Write((short)-1);       // 音程: 同上
                     writer.Write((short)-1);       // 音量: 同上
                     writer.Write((short)0);        // 声質: 同上

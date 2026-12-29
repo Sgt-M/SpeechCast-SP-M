@@ -64,6 +64,16 @@ namespace SpeechCastMe
             toolStripComboBoxSelectVoice.DropDownWidth = 300;
             toolStripTrackBarVoiceVolume.Width = 80;
             toolStripTrackBarPlayVolume.Width = 65;
+            // 読み上げ速度: the same SpeakingRate the settings dialog edits; 棒読みちゃん receives a
+            // percent (rate 0 keeps the reader's own speed). Sits beside the volume slider.
+            toolStripLabelRate = new ToolStripLabel { Text = "速度", ToolTipText = "読み上げ速度（棒読みちゃん/IrodoriReader にもパーセントで渡ります）" };
+            toolStripTrackBarRate = new Controls.ToolStripTrackBar { AutoSize = false, Width = 80, Minimum = -10, Maximum = 10, SmallChange = 1, LargeChange = 5, Value = 0 };
+            toolStripTrackBarRate.TrackBar.ValueChanged += delegate { SyncRateFromSlider(); };
+            toolStripTrackBarRateValue = new ToolStripLabel { Text = "100%" };
+            int voiceSlot = myToolStripVoice.Items.IndexOf(toolStripTrackBarVoiceVolume) + 1;
+            myToolStripVoice.Items.Insert(voiceSlot, toolStripLabelRate);
+            myToolStripVoice.Items.Insert(voiceSlot + 1, toolStripTrackBarRate);
+            myToolStripVoice.Items.Insert(voiceSlot + 2, toolStripTrackBarRateValue);
             // The notification volume is typed into its box (the slider stays hidden but still holds the value);
             // the telop input toggle is in the status bar (テロップ入力).
             foreach (ToolStripItem item in new ToolStripItem[] { toolStripButtonOpenResCaptionForm, toolStripTrackBarPlayVolume })

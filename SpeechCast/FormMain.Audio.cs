@@ -13,6 +13,10 @@ namespace SpeechCastMe
         private ToolStripComboBox audioModeSelector;
         private bool syncingAudioMode;
         private DateTime audioMessageUntil;
+        // 読み上げ速度スライダー（ボイスツールバー）。設定ダイアログの TrackBarSpeakingRate と同じ項目。
+        private ToolStripLabel toolStripLabelRate, toolStripTrackBarRateValue;
+        private Controls.ToolStripTrackBar toolStripTrackBarRate;
+        private bool syncingRateSlider;
         // In AudioNotificationMode order.
         internal static readonly object[] AudioModeNames = { "読み上げ", "着信音", "無音", "読み上げ＋着信音" };
 
@@ -47,6 +51,24 @@ namespace SpeechCastMe
             notificationPlayer.Failed += message => { ShowAudioMessage("着信音：" + message); AddLog("Notification: {0}", message); };
             // Suppress the embedded browser's navigation click regardless of legacy settings.
             CoInternetSetFeatureEnabled(FEATURE_DISABLE_NAVIGATION_SOUNDS, SET_FEATURE_ON_PROCESS, true);
+        }
+
+        // スライダー → 設定（およびその逆）: ツールバーと設定ダイアログは同じ SpeakingRate を編集する。
+        private void SyncRateFromSlider()
+        {
+            if (syncingRateSlider || UserConfig == null || toolStripTrackBarRate == null) return;
+            UserConfig.SpeakingRate = toolStripTrackBarRate.Value;
+            toolStripTrackBarRateValue.Text = SpeechEngine.BouyomiSpeedPercent(UserConfig.SpeakingRate) + "%";
+            synthesizer.Rate = UserConfig.SpeakingRate;
+        }
+
+        internal void SyncRateSlider()
+        {
+            if (UserConfig == null || toolStripTrackBarRate == null) return;
+            syncingRateSlider = true;
+            try { toolStripTrackBarRate.Value = Math.Max(-10, Math.Min(10, UserConfig.SpeakingRate)); }
+            finally { syncingRateSlider = false; }
+            toolStripTrackBarRateValue.Text = SpeechEngine.BouyomiSpeedPercent(UserConfig.SpeakingRate) + "%";
         }
 
         internal void SyncAudioModeUi()

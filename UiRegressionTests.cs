@@ -718,6 +718,30 @@ class UiRegressionTests
         int exStyle = GetWindowLong(overlay.Handle, -20);
         Check((exStyle & 0x80000) != 0 && (exStyle & 0x20) != 0, "stream window is layered and click-through");
         Check((bool)overlay.GetType().GetProperty("LastUpdateSucceeded", flags).GetValue(overlay, null), "stream window accepts its per-pixel alpha frame");
+        var seType = typeof(SpeechEngine);
+        var pctMethod = seType.GetMethod("BouyomiSpeedPercent", BindingFlags.NonPublic | BindingFlags.Static);
+        Func<int, int> pct = v => (int)pctMethod.Invoke(null, new object[] { v });
+        Check(pct(0) == 100 && pct(10) == 300 && pct(-10) == 50 && pct(5) == 173,
+            "the reading rate maps to bouyomi percent inside the reader's clamp");
+        var voiceStrip = (ToolStrip)Field(form, "myToolStripVoice");
+        TrackBar rateBar = null; ToolStripLabel rateValueLabel = null;
+        for (int i = 0; i < voiceStrip.Items.Count; i++)
+        {
+            var host = voiceStrip.Items[i] as ToolStripControlHost;
+            var bar = host != null ? host.Control as TrackBar : null;
+            if (bar != null && bar.Minimum == -10)
+            {
+                rateBar = bar;
+                rateValueLabel = voiceStrip.Items[i + 1] as ToolStripLabel;
+            }
+        }
+        Check(rateBar != null && rateValueLabel != null, "the voice toolbar carries a reading-speed slider with a percent readout");
+        if (rateBar != null)
+        {
+            rateBar.Value = 5;
+            Check(FormMain.UserConfig.SpeakingRate == 5 && rateValueLabel.Text == "173%", "the toolbar speed slider writes the rate and the percent label");
+            rateBar.Value = 0;
+        }
         // The 表示設定 menu carries the background-transparency slider row.
         ToolStripControlHost transparencyHost = null;
         foreach (ToolStripItem item in ((ToolStripDropDownButton)((MenuStrip)Field(form, "menuStrip1")).Items["streamLookButton"]).DropDown.Items)
