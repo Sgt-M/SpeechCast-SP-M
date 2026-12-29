@@ -127,13 +127,16 @@ namespace SpeechCastMe
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             Color bodyOverride = OverrideColor(config == null ? null : config.StreamTextColorHtml);
             Color metaOverride = OverrideColor(config == null ? null : config.StreamMetaColorHtml);
+            // Panelless skins (縁取り/縦書き/チャット) have no background to fade, so the slider
+            // fades their ink instead: text and outline alpha together.
+            float inkScale = config == null ? 1F : Math.Max(0F, Math.Min(1F, (100F - config.StreamBackgroundTransparency) / 100F));
             using (var format = (StringFormat)StringFormat.GenericTypographic.Clone())
             {
                 format.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
                 switch (template)
                 {
-                    case "vertical": Vertical(g, responses, size, header, fontName, pixels, inset, gap, format, intro, metaOverride, bodyOverride); return;
-                    case "chat": Chat(g, responses, size, fontName, pixels, inset, format, intro, metaOverride, bodyOverride); return;
+                    case "vertical": Vertical(g, responses, size, header, fontName, pixels, inset, gap, format, intro, metaOverride, bodyOverride, inkScale); return;
+                    case "chat": Chat(g, responses, size, fontName, pixels, inset, format, intro, metaOverride, bodyOverride, inkScale); return;
                     default: Panels(g, For(template, config), responses, size, header, fontName, pixels, inset, gap, format, intro); return;
                 }
             }
@@ -271,13 +274,14 @@ namespace SpeechCastMe
         }
 
         // metaColor/bodyColor: user overrides (Color.Empty = the skin's own: commenter color / white).
-        private static void Chat(Graphics g, IList<Response> responses, Size size, string fontName, float pixels, int inset, StringFormat format, IntroLayer intro, Color metaColor, Color bodyColor)
+        // inkScale: the transparency slider for panelless skins; fades text and outline together.
+        private static void Chat(Graphics g, IList<Response> responses, Size size, string fontName, float pixels, int inset, StringFormat format, IntroLayer intro, Color metaColor, Color bodyColor, float inkScale = 1F)
         {
             int width = size.Width - inset * 2;
             float bottom = size.Height - inset;
             using (var font = MakeFont(fontName, pixels, FontStyle.Regular))
             using (var nameFont = MakeFont(fontName, pixels, FontStyle.Bold))
-            using (var outline = new Pen(Color.FromArgb(230, 0, 0, 0), Math.Max(2F, pixels / 7F)) { LineJoin = LineJoin.Round })
+            using (var outline = new Pen(Color.FromArgb((int)(230F * inkScale), 0, 0, 0), Math.Max(2F, pixels / 7F)) { LineJoin = LineJoin.Round })
             {
                 for (int i = responses.Count - 1; i >= 0 && bottom > 0; i--)
                 {
@@ -293,13 +297,13 @@ namespace SpeechCastMe
                     {
                         path.AddString(name, nameFont.FontFamily, (int)nameFont.Style, pixels, new PointF(inset, top), format);
                         d.DrawPath(outline, path);
-                        using (var brush = new SolidBrush(metaColor != Color.Empty ? metaColor : PersonColor(response, 0.66))) d.FillPath(brush, path);
+                        using (var brush = new SolidBrush(ScaleAlpha(metaColor != Color.Empty ? metaColor : PersonColor(response, 0.66), inkScale))) d.FillPath(brush, path);
                     }
                     using (var path = new GraphicsPath())
                     {
                         path.AddString(text, font.FontFamily, (int)font.Style, pixels, new RectangleF(inset + nameWidth, top, width - nameWidth, textSize.Height + 4), format);
                         d.DrawPath(outline, path);
-                        using (var brush = new SolidBrush(bodyColor != Color.Empty ? bodyColor : Color.White)) d.FillPath(brush, path);
+                        using (var brush = new SolidBrush(ScaleAlpha(bodyColor != Color.Empty ? bodyColor : Color.White, inkScale))) d.FillPath(brush, path);
                     }
                     bottom = top - pixels * 0.3F;
                 }
@@ -314,12 +318,13 @@ namespace SpeechCastMe
         }
 
         // metaColor/bodyColor: user overrides (Color.Empty = the skin's own: commenter color / white).
-        private static void Vertical(Graphics g, IList<Response> responses, Size size, Func<Response, string> header, string fontName, float pixels, int inset, int gap, StringFormat format, IntroLayer intro, Color metaColor, Color bodyColor)
+        // inkScale: the transparency slider for panelless skins; fades text and outline together.
+        private static void Vertical(Graphics g, IList<Response> responses, Size size, Func<Response, string> header, string fontName, float pixels, int inset, int gap, StringFormat format, IntroLayer intro, Color metaColor, Color bodyColor, float inkScale = 1F)
         {
             using (var vertical = (StringFormat)format.Clone())
             using (var font = MakeFont(fontName, pixels, FontStyle.Bold))
             using (var metaFont = MakeFont(fontName, pixels * 0.66F, FontStyle.Bold))
-            using (var outline = new Pen(Color.FromArgb(235, 0, 0, 0), Math.Max(2F, pixels / 7F)) { LineJoin = LineJoin.Round })
+            using (var outline = new Pen(Color.FromArgb((int)(235F * inkScale), 0, 0, 0), Math.Max(2F, pixels / 7F)) { LineJoin = LineJoin.Round })
             {
                 vertical.FormatFlags |= StringFormatFlags.DirectionVertical | StringFormatFlags.DirectionRightToLeft; // columns run right to left
                 int height = size.Height - inset * 2;
@@ -338,7 +343,7 @@ namespace SpeechCastMe
                     if (meta.Length > 0)
                     {
                         x -= metaSize.Width;
-                        using (var metaBrush = new SolidBrush(metaColor != Color.Empty ? metaColor : PersonColor(response, 0.7)))
+                        using (var metaBrush = new SolidBrush(ScaleAlpha(metaColor != Color.Empty ? metaColor : PersonColor(response, 0.7), inkScale)))
                         using (var path = new GraphicsPath())
                         {
                             path.AddString(meta, metaFont.FontFamily, (int)metaFont.Style, pixels * 0.66F, new RectangleF(x, inset, metaSize.Width + 2, height), vertical);
@@ -352,7 +357,7 @@ namespace SpeechCastMe
                     {
                         path.AddString(text, font.FontFamily, (int)font.Style, pixels, new RectangleF(x, inset, textSize.Width + 2, height), vertical);
                         d.DrawPath(outline, path);
-                        using (var brush = new SolidBrush(bodyColor != Color.Empty ? bodyColor : Color.White)) d.FillPath(brush, path);
+                        using (var brush = new SolidBrush(ScaleAlpha(bodyColor != Color.Empty ? bodyColor : Color.White, inkScale))) d.FillPath(brush, path);
                     }
                     left += columns + gap + pixels * 0.4F;
                 }

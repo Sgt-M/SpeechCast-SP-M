@@ -512,7 +512,7 @@ namespace SpeechCastMe
         {
             if (streamTransparencyHint == null || streamSkin == null) return;
             string template = streamSkin.SelectedIndex >= 0 ? StreamTemplates.Catalog[streamSkin.SelectedIndex][0] : null;
-            streamTransparencyHint.Text = StreamTemplates.IsOutlinedSkin(template) ? "このスキンは背景パネルなし" : "";
+            streamTransparencyHint.Text = StreamTemplates.IsOutlinedSkin(template) ? "パネルなし：文字と縁取りが薄くなります" : "";
         }
 
         // Paint the swatch and label for a stream color ("" = skin default).

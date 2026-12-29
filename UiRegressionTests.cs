@@ -800,6 +800,22 @@ class UiRegressionTests
         }
         FormMain.UserConfig.StreamBackgroundTransparency = skinTransparency;
         FormMain.UserConfig.StreamTemplate = skinTemplate;
+        // Panelless 縁取り skin: the slider fades the text and outline ink (there is no panel).
+        FormMain.UserConfig.StreamTemplate = "outline";
+        FormMain.UserConfig.StreamBackgroundTransparency = 0;
+        using (var inkSolid = (Bitmap)render.Invoke(null, new object[] { responses, new Size(400, 300) }))
+        {
+            FormMain.UserConfig.StreamBackgroundTransparency = 80;
+            using (var inkFaded = (Bitmap)render.Invoke(null, new object[] { responses, new Size(400, 300) }))
+            {
+                long inkSolidSum = 0, inkFadedSum = 0;
+                for (int y = 0; y < inkSolid.Height; y += 2) for (int x = 0; x < inkSolid.Width; x += 2)
+                { inkSolidSum += inkSolid.GetPixel(x, y).A; inkFadedSum += inkFaded.GetPixel(x, y).A; }
+                Check(inkSolidSum > 0 && inkFadedSum < inkSolidSum, "outline skin fades its text with the transparency slider");
+            }
+        }
+        FormMain.UserConfig.StreamBackgroundTransparency = skinTransparency;
+        FormMain.UserConfig.StreamTemplate = skinTemplate;
         overlay.Location = new Point(overlay.Left + 7, overlay.Top + 5);
         var moved = overlay.Bounds;
         typeof(FormMain).GetMethod("ToggleStreamMode", flags).Invoke(form, null);

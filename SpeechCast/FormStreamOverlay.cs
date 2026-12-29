@@ -82,6 +82,9 @@ namespace SpeechCastMe
                 }
                 var body = Style(fontName, pixels, FormFreeTelop.ParseColor(config.StreamTextColorHtml, Color.White));
                 var meta = Style(fontName, pixels * 0.78F, FormFreeTelop.ParseColor(config.StreamMetaColorHtml, Color.FromArgb(214, 222, 233)));
+                // 縁取り skin に背景パネルはないので、透明度スライダーは文字と縁取りのアルファに効く。
+                float inkScale = Math.Max(0F, Math.Min(1F, (100F - config.StreamBackgroundTransparency) / 100F));
+                if (inkScale < 0.999F) { ScaleInk(body, inkScale); ScaleInk(meta, inkScale); }
                 int width = size.Width - inset * 2;
                 int bottom = size.Height - inset;
                 using (var format = (StringFormat)StringFormat.GenericTypographic.Clone())
@@ -116,6 +119,19 @@ namespace SpeechCastMe
             style.Colors.LowForeColor = color;
             style.Colors.BorderColor = Color.Black;
             return style;
+        }
+
+        // Fade every ink of a caption style (text and its outline) for the transparency slider.
+        private static void ScaleInk(CaptionFont style, float scale)
+        {
+            style.Colors.HighForeColor = Fade(style.Colors.HighForeColor, scale);
+            style.Colors.LowForeColor = Fade(style.Colors.LowForeColor, scale);
+            style.Colors.BorderColor = Fade(style.Colors.BorderColor, scale);
+        }
+
+        private static Color Fade(Color c, float scale)
+        {
+            return scale >= 0.999F ? c : Color.FromArgb(Math.Max(0, Math.Min(255, (int)(c.A * scale))), c.R, c.G, c.B);
         }
 
         internal static int Measure(Graphics g, string text, Font font, int width, StringFormat format)
