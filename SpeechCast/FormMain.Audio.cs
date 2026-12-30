@@ -13,14 +13,11 @@ namespace SpeechCastMe
         private ToolStripComboBox audioModeSelector;
         private bool syncingAudioMode;
         private DateTime audioMessageUntil;
-        // 読み上げ速度スライダー（ボイスツールバー）。設定ダイアログの TrackBarSpeakingRate と同じ項目。
-        private ToolStripLabel toolStripLabelRate, toolStripTrackBarRateValue;
-        private Controls.ToolStripTrackBar toolStripTrackBarRate;
-        private bool syncingRateSlider;
-        // レス送り間隔スライダー（同じ SpeakingInvervalMillsec、0..10秒＝100ms刻み）。
-        private ToolStripLabel toolStripLabelGap, toolStripTrackBarGapValue;
-        private Controls.ToolStripTrackBar toolStripTrackBarGap;
-        private bool syncingGapSlider;
+        // 読み上げ速度スライダー＋直接入力ボックス（ボイス行の下の調整行）。
+        private ToolStripLabel toolStripLabelRate, toolStripLabelGap;
+        private Controls.ToolStripTrackBar toolStripTrackBarRate, toolStripTrackBarGap;
+        private ToolStripTextBox toolStripTrackBarRateBox, toolStripTrackBarGapBox;
+        private bool syncingRateSlider, syncingGapSlider;
         // In AudioNotificationMode order.
         internal static readonly object[] AudioModeNames = { "読み上げ", "着信音", "無音", "読み上げ＋着信音" };
 
@@ -62,7 +59,7 @@ namespace SpeechCastMe
         {
             if (syncingRateSlider || UserConfig == null || toolStripTrackBarRate == null) return;
             UserConfig.SpeakingRate = toolStripTrackBarRate.Value;
-            toolStripTrackBarRateValue.Text = SpeechEngine.BouyomiSpeedPercent(UserConfig.SpeakingRate) + "%";
+            toolStripTrackBarRateBox.Text = SpeechEngine.BouyomiSpeedPercent(UserConfig.SpeakingRate) + "%";
             synthesizer.Rate = UserConfig.SpeakingRate;
         }
 
@@ -72,7 +69,24 @@ namespace SpeechCastMe
             syncingRateSlider = true;
             try { toolStripTrackBarRate.Value = Math.Max(-10, Math.Min(10, UserConfig.SpeakingRate)); }
             finally { syncingRateSlider = false; }
-            toolStripTrackBarRateValue.Text = SpeechEngine.BouyomiSpeedPercent(UserConfig.SpeakingRate) + "%";
+            toolStripTrackBarRateBox.Text = SpeechEngine.BouyomiSpeedPercent(UserConfig.SpeakingRate) + "%";
+        }
+
+        // 直接入力: パーセントを -10..10 の速度目盛の最も近い段階へ丸める。
+        internal void CommitRateBox()
+        {
+            if (UserConfig == null || toolStripTrackBarRateBox == null) return;
+            int percent;
+            if (!int.TryParse(toolStripTrackBarRateBox.Text.Replace("%", "").Trim(), out percent)) { SyncRateSlider(); return; }
+            percent = Math.Max(50, Math.Min(300, percent));
+            int rate = (int)Math.Round(10.0 * Math.Log(percent / 100.0) / Math.Log(3.0));
+            rate = Math.Max(-10, Math.Min(10, rate));
+            UserConfig.SpeakingRate = rate;
+            synthesizer.Rate = rate;
+            syncingRateSlider = true;
+            try { toolStripTrackBarRate.Value = rate; }
+            finally { syncingRateSlider = false; }
+            toolStripTrackBarRateBox.Text = SpeechEngine.BouyomiSpeedPercent(rate) + "%";
         }
 
         // スライダー（0..100＝0..10秒）→ SpeakingInvervalMillsec（100ms刻み）。
@@ -80,7 +94,7 @@ namespace SpeechCastMe
         {
             if (syncingGapSlider || UserConfig == null || toolStripTrackBarGap == null) return;
             UserConfig.SpeakingInvervalMillsec = toolStripTrackBarGap.Value * 100;
-            toolStripTrackBarGapValue.Text = GapSecondsText(UserConfig.SpeakingInvervalMillsec);
+            toolStripTrackBarGapBox.Text = GapSecondsText(UserConfig.SpeakingInvervalMillsec);
         }
 
         internal void SyncGapSlider()
@@ -89,7 +103,22 @@ namespace SpeechCastMe
             syncingGapSlider = true;
             try { toolStripTrackBarGap.Value = Math.Max(0, Math.Min(100, UserConfig.SpeakingInvervalMillsec / 100)); }
             finally { syncingGapSlider = false; }
-            toolStripTrackBarGapValue.Text = GapSecondsText(UserConfig.SpeakingInvervalMillsec);
+            toolStripTrackBarGapBox.Text = GapSecondsText(UserConfig.SpeakingInvervalMillsec);
+        }
+
+        // 直接入力: 秒（0..100）→ ミリ秒。スライダーは 10 秒まで映すが設定は 100 秒まで保持する。
+        internal void CommitGapBox()
+        {
+            if (UserConfig == null || toolStripTrackBarGapBox == null) return;
+            double seconds;
+            if (!double.TryParse(toolStripTrackBarGapBox.Text.Replace("秒", "").Trim(), out seconds)) { SyncGapSlider(); return; }
+            seconds = Math.Max(0, Math.Min(100, seconds));
+            int millisecond = (int)Math.Round(seconds * 1000);
+            UserConfig.SpeakingInvervalMillsec = millisecond;
+            syncingGapSlider = true;
+            try { toolStripTrackBarGap.Value = Math.Max(0, Math.Min(100, millisecond / 100)); }
+            finally { syncingGapSlider = false; }
+            toolStripTrackBarGapBox.Text = GapSecondsText(millisecond);
         }
 
         internal static string GapSecondsText(int millisecond)

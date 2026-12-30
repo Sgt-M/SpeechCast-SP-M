@@ -422,7 +422,13 @@ class UiRegressionTests
             var url = (ToolStrip)Field(form,"myToolStripUrl");
             Check(((ToolStripItem)Field(form,"toolStripButtonZoomInResView")).Alignment == ToolStripItemAlignment.Right && ((ToolStripItem)Field(form,"toolStripButtonZoomInResView")).Bounds.Right >= play.ClientSize.Width - 16 && ((ToolStripItem)Field(form,"toolStripButtonZoomOutnResView")).Bounds.Left < ((ToolStripItem)Field(form,"toolStripButtonZoomInResView")).Bounds.Left, "comment zoom is anchored to the actual right edge");
             Check(play.Visible && voice.Visible && url.Visible, "voice play and URL rows are visible by default");
-            Check(((ToolStripItem)Field(form,"toolStripComboBoxSelectVoice")).Owner == voice && ((ToolStripItem)Field(form,"toolStripTrackBarVoiceVolume")).Owner == voice, "voice selector and volume remain on voice row");
+            var adjust = (ToolStrip)Field(form,"myToolStripAdjust");
+            Check(((ToolStripItem)Field(form,"toolStripComboBoxSelectVoice")).Owner == voice
+                && ((ToolStripItem)Field(form,"toolStripTrackBarVoiceVolume")).Owner == adjust
+                && ((ToolStripItem)Field(form,"toolStripLabel3")).Owner == adjust
+                && ((ToolStripItem)Field(form,"toolStripTrackBarRate")).Owner == adjust
+                && ((ToolStripItem)Field(form,"toolStripTrackBarGap")).Owner == adjust,
+                "voice selector stays on the voice row; volume, speed and gap sit on the adjust row");
             Check(((ToolStripItem)Field(form,"toolStripButtonAutoUpdate")).Owner == play && ((ToolStripItem)Field(form,"toolStripButtonMoveBottom")).Owner == play, "update and viewer controls share play row");
             var autoUpdate = (ToolStripButton)Field(form,"toolStripButtonAutoUpdate");
             var autoScroll = (ToolStripButton)Field(form,"toolStripButtonAutoScroll");
@@ -725,42 +731,48 @@ class UiRegressionTests
         Func<int, int> pct = v => (int)pctMethod.Invoke(null, new object[] { v });
         Check(pct(0) == 100 && pct(10) == 300 && pct(-10) == 50 && pct(5) == 173,
             "the reading rate maps to bouyomi percent inside the reader's clamp");
-        var voiceStrip = (ToolStrip)Field(form, "myToolStripVoice");
-        TrackBar rateBar = null; ToolStripLabel rateValueLabel = null;
-        for (int i = 0; i < voiceStrip.Items.Count; i++)
+        var adjustStrip = (ToolStrip)Field(form, "myToolStripAdjust");
+        TrackBar rateBar = null; ToolStripTextBox rateBox = null;
+        for (int i = 0; i < adjustStrip.Items.Count; i++)
         {
-            var host = voiceStrip.Items[i] as ToolStripControlHost;
+            var host = adjustStrip.Items[i] as ToolStripControlHost;
             var bar = host != null ? host.Control as TrackBar : null;
             if (bar != null && bar.Minimum == -10)
             {
                 rateBar = bar;
-                rateValueLabel = voiceStrip.Items[i + 1] as ToolStripLabel;
+                rateBox = adjustStrip.Items[i + 1] as ToolStripTextBox;
             }
         }
-        Check(rateBar != null && rateValueLabel != null, "the voice toolbar carries a reading-speed slider with a percent readout");
+        Check(rateBar != null && rateBox != null, "the adjust row carries a reading-speed slider with a percent box");
         if (rateBar != null)
         {
             rateBar.Value = 5;
-            Check(FormMain.UserConfig.SpeakingRate == 5 && rateValueLabel.Text == "173%", "the toolbar speed slider writes the rate and the percent label");
+            Check(FormMain.UserConfig.SpeakingRate == 5 && rateBox.Text == "173%", "the adjust row speed slider writes the rate and the percent box");
+            rateBox.Text = "155";
+            typeof(FormMain).GetMethod("CommitRateBox", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(form, null);
+            Check(FormMain.UserConfig.SpeakingRate == 4 && rateBox.Text == "155%", "typed percents snap to the nearest rate step");
             rateBar.Value = 0;
         }
-        TrackBar gapBar = null; ToolStripLabel gapValueLabel = null;
-        for (int i = 0; i < voiceStrip.Items.Count - 2; i++)
+        TrackBar gapBar = null; ToolStripTextBox gapBox = null;
+        for (int i = 0; i < adjustStrip.Items.Count - 2; i++)
         {
-            var lab = voiceStrip.Items[i] as ToolStripLabel;
-            var host = voiceStrip.Items[i + 1] as ToolStripControlHost;
+            var lab = adjustStrip.Items[i] as ToolStripLabel;
+            var host = adjustStrip.Items[i + 1] as ToolStripControlHost;
             if (lab != null && lab.Text == "間隔" && host != null)
             {
                 gapBar = host.Control as TrackBar;
-                gapValueLabel = voiceStrip.Items[i + 2] as ToolStripLabel;
+                gapBox = adjustStrip.Items[i + 2] as ToolStripTextBox;
             }
         }
-        Check(gapBar != null && gapValueLabel != null, "the voice toolbar carries a res-gap slider with a seconds readout");
+        Check(gapBar != null && gapBox != null, "the adjust row carries a res-gap slider with a seconds box");
         if (gapBar != null)
         {
             gapBar.Value = 25;
-            Check(FormMain.UserConfig.SpeakingInvervalMillsec == 2500 && gapValueLabel.Text == "2.5秒"
-                && FormMain.UserConfig.SpeakingRate == 0, "the toolbar gap slider writes the interval independently of the speed");
+            Check(FormMain.UserConfig.SpeakingInvervalMillsec == 2500 && gapBox.Text == "2.5秒"
+                && FormMain.UserConfig.SpeakingRate == 0, "the gap slider writes the interval independently of the speed");
+            gapBox.Text = "2.5";
+            typeof(FormMain).GetMethod("CommitGapBox", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(form, null);
+            Check(FormMain.UserConfig.SpeakingInvervalMillsec == 2500 && gapBox.Text == "2.5秒", "typed seconds commit to the interval");
             gapBar.Value = 30;
         }
         // The 表示設定 menu carries the background-transparency slider row.

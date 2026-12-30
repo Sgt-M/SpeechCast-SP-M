@@ -8,6 +8,7 @@ namespace SpeechCastMe
     public partial class FormMain
     {
         private ToolStrip readerToolbar;
+        private ToolStrip myToolStripAdjust;
         private readonly bool IsDesignPreview = Environment.GetEnvironmentVariable("SPEECHCAST_UI_PREVIEW") == "1";
 
         private void InitializeReaderUi()
@@ -64,24 +65,48 @@ namespace SpeechCastMe
             toolStripComboBoxSelectVoice.DropDownWidth = 300;
             toolStripTrackBarVoiceVolume.Width = 80;
             toolStripTrackBarPlayVolume.Width = 65;
-            // 読み上げ速度: the same SpeakingRate the settings dialog edits; 棒読みちゃん receives a
-            // percent (rate 0 keeps the reader's own speed). Sits beside the volume slider.
+            // 音量・速度・間隔は Voice 行の1段下の専用行へ（2026-12-30）。各スライダー＋直接入力ボックス。
+            myToolStripAdjust = new Controls.MyToolStrip { Name = "myToolStripAdjust", Location = new Point(0, 51), Size = new Size(949, 27) };
+            myToolStripVoice.Items.Remove(toolStripLabel3);
+            myToolStripVoice.Items.Remove(toolStripTextBoxVoiceVolume);
+            myToolStripVoice.Items.Remove(toolStripTrackBarVoiceVolume);
+            toolStripTextBoxVoiceVolume.AutoSize = false;
+            toolStripTextBoxVoiceVolume.Width = 36;
+            toolStripTextBoxVoiceVolume.ToolTipText = "読み上げ音量（0..100）";
+            // 読み上げ速度: the same SpeakingRate the settings dialog edits; 棒読みちゃん receives a percent.
             toolStripLabelRate = new ToolStripLabel { Text = "速度", ToolTipText = "読み上げ速度（棒読みちゃん/IrodoriReader にもパーセントで渡ります）" };
             toolStripTrackBarRate = new Controls.ToolStripTrackBar { AutoSize = false, Width = 80, Minimum = -10, Maximum = 10, SmallChange = 1, LargeChange = 5, Value = 0 };
             toolStripTrackBarRate.TrackBar.ValueChanged += delegate { SyncRateFromSlider(); };
-            toolStripTrackBarRateValue = new ToolStripLabel { Text = "100%" };
-            int voiceSlot = myToolStripVoice.Items.IndexOf(toolStripTrackBarVoiceVolume) + 1;
-            myToolStripVoice.Items.Insert(voiceSlot, toolStripLabelRate);
-            myToolStripVoice.Items.Insert(voiceSlot + 1, toolStripTrackBarRate);
-            myToolStripVoice.Items.Insert(voiceSlot + 2, toolStripTrackBarRateValue);
+            toolStripTrackBarRateBox = new ToolStripTextBox { AutoSize = false, Width = 44, Text = "100%" };
+            toolStripTrackBarRateBox.ToolTipText = "読み上げ速度（% で直接入力）";
+            WireBoxCommit(toolStripTrackBarRateBox, CommitRateBox);
             // レス送りの間: 読み上げ速度とは別の項目（SpeakingInvervalMillsec）。ターボは別の上書き。
             toolStripLabelGap = new ToolStripLabel { Text = "間隔", ToolTipText = "次のレスを読み上げるまでの間（読み上げ速度とは別に調整します）" };
             toolStripTrackBarGap = new Controls.ToolStripTrackBar { AutoSize = false, Width = 70, Minimum = 0, Maximum = 100, SmallChange = 2, LargeChange = 10, Value = 30 };
             toolStripTrackBarGap.TrackBar.ValueChanged += delegate { SyncGapFromSlider(); };
-            toolStripTrackBarGapValue = new ToolStripLabel { Text = "3.0秒" };
-            myToolStripVoice.Items.Insert(voiceSlot + 3, toolStripLabelGap);
-            myToolStripVoice.Items.Insert(voiceSlot + 4, toolStripTrackBarGap);
-            myToolStripVoice.Items.Insert(voiceSlot + 5, toolStripTrackBarGapValue);
+            toolStripTrackBarGapBox = new ToolStripTextBox { AutoSize = false, Width = 44, Text = "3.0秒" };
+            toolStripTrackBarGapBox.ToolTipText = "次のレスまでの間（秒で直接入力）";
+            WireBoxCommit(toolStripTrackBarGapBox, CommitGapBox);
+            myToolStripAdjust.Items.AddRange(new ToolStripItem[] { toolStripLabel3, toolStripTextBoxVoiceVolume, toolStripTrackBarVoiceVolume,
+                toolStripLabelRate, toolStripTrackBarRate, toolStripTrackBarRateBox,
+                toolStripLabelGap, toolStripTrackBarGap, toolStripTrackBarGapBox });
+            // 既定のホスト余白でスライダーとボックスの間に隙間ができるため、行だけ詰める。
+            // （グループ間の区切り 10px のみ残す。）
+            toolStripLabel3.Margin = new Padding(1, 0, 3, 0);
+            toolStripTextBoxVoiceVolume.Margin = new Padding(0, 0, 10, 0);
+            toolStripTrackBarVoiceVolume.Margin = new Padding(0, 0, 3, 0);
+            toolStripLabelRate.Margin = new Padding(1, 0, 3, 0);
+            toolStripTrackBarRate.Margin = new Padding(0, 0, 3, 0);
+            toolStripTrackBarRateBox.Margin = new Padding(0, 0, 10, 0);
+            toolStripLabelGap.Margin = new Padding(1, 0, 3, 0);
+            toolStripTrackBarGap.Margin = new Padding(0, 0, 3, 0);
+            toolStripTrackBarGapBox.Margin = new Padding(0, 0, 0, 0);
+            Controls.Add(myToolStripAdjust);
+            // The rows dock Top and stack in reverse child order. 1段下げ means the adjust row
+            // sits directly BELOW the voice row: ... play, adjust, voice, menu (bottom to top).
+            Controls.SetChildIndex(myToolStripAdjust, Controls.GetChildIndex(myToolStripPlay) + 1);
+            Controls.SetChildIndex(myToolStripVoice, Controls.GetChildIndex(myToolStripPlay) + 2);
+            Controls.SetChildIndex(menuStrip1, Controls.GetChildIndex(myToolStripVoice) + 1);
             // The notification volume is typed into its box (the slider stays hidden but still holds the value);
             // the telop input toggle is in the status bar (テロップ入力).
             foreach (ToolStripItem item in new ToolStripItem[] { toolStripButtonOpenResCaptionForm, toolStripTrackBarPlayVolume })
@@ -152,7 +177,7 @@ namespace SpeechCastMe
             InitializeTelopUi();
 
             statusStrip1.Renderer = toolbarRenderer;
-            foreach (var strip in new ToolStrip[] { myToolStripVoice, myToolStripPlay, myToolStripBrowser, myToolStripUrl, menuStrip1 })
+            foreach (var strip in new ToolStrip[] { myToolStripVoice, myToolStripAdjust, myToolStripPlay, myToolStripBrowser, myToolStripUrl, menuStrip1 })
             {
                 strip.Font = new Font("Yu Gothic UI", 9F);
                 strip.BackColor = BackColor;
@@ -210,6 +235,15 @@ namespace SpeechCastMe
         }
 
         private ToolStripButton playButton;
+
+        // 数値ボックス: Enter と離脱で確定する（入力途中のクランプを防ぐ）。
+        private static void WireBoxCommit(ToolStripTextBox box, Action commit)
+        {
+            var inner = box.Control as TextBox;
+            if (inner == null) return;
+            inner.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { commit(); e.SuppressKeyPress = true; } };
+            inner.Leave += delegate { commit(); };
+        }
 
         private static void SetLabelledIcon(ToolStripButton button, string label)
         {
@@ -283,6 +317,7 @@ namespace SpeechCastMe
         private void SetReaderChrome()
         {
             myToolStripVoice.Visible = true;
+            if (myToolStripAdjust != null) myToolStripAdjust.Visible = true;
             myToolStripPlay.Visible = true;
             myToolStripBrowser.Visible = false;
             readerToolbar.Visible = true;
