@@ -91,7 +91,7 @@ namespace SpeechCastMe
                 toolStripLabelRate, toolStripTrackBarRate, toolStripTrackBarRateBox,
                 toolStripLabelGap, toolStripTrackBarGap, toolStripTrackBarGapBox });
             // 既定のホスト余白でスライダーとボックスの間に隙間ができるため、行だけ詰める。
-            // （グループ間の区切り 10px のみ残す。）
+            // （グループ間の区切り 10px のみ残す。）上下は行を低くして余白を減らす。
             toolStripLabel3.Margin = new Padding(1, 0, 3, 0);
             toolStripTextBoxVoiceVolume.Margin = new Padding(0, 0, 10, 0);
             toolStripTrackBarVoiceVolume.Margin = new Padding(0, 0, 3, 0);
@@ -101,6 +101,12 @@ namespace SpeechCastMe
             toolStripLabelGap.Margin = new Padding(1, 0, 3, 0);
             toolStripTrackBarGap.Margin = new Padding(0, 0, 3, 0);
             toolStripTrackBarGapBox.Margin = new Padding(0, 0, 0, 0);
+            toolStripTrackBarVoiceVolume.Height = 22;
+            toolStripTrackBarRate.Height = 22;
+            toolStripTrackBarGap.Height = 22;
+            toolStripTextBoxVoiceVolume.Height = 22;
+            toolStripTrackBarRateBox.Height = 22;
+            toolStripTrackBarGapBox.Height = 22;
             Controls.Add(myToolStripAdjust);
             // The rows dock Top and stack in reverse child order. 1段下げ means the adjust row
             // sits directly BELOW the voice row: ... play, adjust, voice, menu (bottom to top).
@@ -182,7 +188,7 @@ namespace SpeechCastMe
                 strip.Font = new Font("Yu Gothic UI", 9F);
                 strip.BackColor = BackColor;
                 strip.GripStyle = ToolStripGripStyle.Hidden;
-                strip.Padding = new Padding(4, 2, 4, 2);
+                strip.Padding = new Padding(4, 1, 4, 1);
                 strip.Renderer = toolbarRenderer;
             }
             // Remove only the URL row's old left-side controls. Enter still opens a URL.
