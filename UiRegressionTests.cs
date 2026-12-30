@@ -233,7 +233,9 @@ class UiRegressionTests
                 Check(engine.SelectVoice(bouyomi) && SpeakAndWait(engine, "棒読みちゃんテスト"), "bouyomi voice hands text to IrodoriReader and completes when the queue drains");
                 lock (requests)
                 {
-                    Check(requests.Any(r => r.StartsWith("/talk?text=") && Uri.UnescapeDataString(r.Substring("/talk?text=".Length)) == "棒読みちゃんテスト"), "the reply text reaches IrodoriReader as /talk");
+                    var talkReq = requests.FirstOrDefault(r => r.StartsWith("/talk?text="));
+                    Check(talkReq != null && Uri.UnescapeDataString(talkReq.Substring("/talk?text=".Length).Split('&')[0]) == "棒読みちゃんテスト", "the reply text reaches IrodoriReader as /talk");
+                    Check(requests.Any(r => r.StartsWith("/talk?text=") && r.Contains("&speed=100")), "the 100% reading rate is always sent as speed=100 to IrodoriReader");
                     Check(requests.Count(r => r.StartsWith("/status")) >= 3, "completion is polled from /status until the reader is idle");
                 }
                 int completions = 0; bool cancelled = false;

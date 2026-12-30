@@ -238,9 +238,8 @@ namespace SpeechCastMe
                 if (voice.Kind == Kind.Bouyomi)
                 {
                     // 棒読みちゃん側で再生する。ここではqueuingだけで、完了は /status 待ちで知る。
-                    // 速度: rate 0 = 相手の既定 (-1 を送らない)、それ以外はパーセントで上書き。
-                    string speedQuery = rate == 0 ? "" : "&speed=" + BouyomiSpeedPercent(rate);
-                    using (var response = await http.GetAsync(voice.Url + "/talk?text=" + Uri.EscapeDataString(text) + speedQuery))
+                    // 速度は常に送る（100% = 100）。相手の速度設定よりクライアント指定を尊重する。
+                    using (var response = await http.GetAsync(voice.Url + "/talk?text=" + Uri.EscapeDataString(text) + "&speed=" + BouyomiSpeedPercent(rate)))
                         response.EnsureSuccessStatusCode();
                     wav = null;
                 }
@@ -249,7 +248,7 @@ namespace SpeechCastMe
                     // 本来の棒読みちゃん: Socket 連携へ15バイトヘッダ＋UTF-8本文を送る。
                     int port = voice.Port;
                     string payload = text;
-                    short tcpSpeed = rate == 0 ? (short)-1 : (short)BouyomiSpeedPercent(rate);
+                    short tcpSpeed = (short)BouyomiSpeedPercent(rate);
                     await Task.Run(() => TcpTalk(port, payload, tcpSpeed)).ConfigureAwait(false);
                     wav = null;
                 }
