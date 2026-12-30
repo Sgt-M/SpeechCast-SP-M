@@ -18,12 +18,9 @@ namespace SpeechCastMe
 
             Assembly asm = Assembly.GetEntryAssembly();
 
-            string ver = asm.GetName().Version.ToString();
-            System.Console.WriteLine(ver);
-            Regex rx = new Regex(@"\.(?<rev>\d+?)$");
-            Match m = rx.Match(ver);
-            ver = rx.Replace(ver, "");
-            if (m.Success && Int32.Parse(m.Groups["rev"].Value) > 0) ver += " rev." + m.Groups["rev"].Value;
+            // 表示はリリース番号＝FileVersion（AssemblyVersion は互換用で 2.0.2.6 のまま）。
+            string ver = System.Diagnostics.FileVersionInfo.GetVersionInfo(asm.Location).FileVersion;
+            if (string.IsNullOrEmpty(ver)) ver = asm.GetName().Version.ToString();
             labelVersion.Text += ver;
         }
 

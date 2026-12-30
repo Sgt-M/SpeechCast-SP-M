@@ -742,6 +742,25 @@ class UiRegressionTests
             Check(FormMain.UserConfig.SpeakingRate == 5 && rateValueLabel.Text == "173%", "the toolbar speed slider writes the rate and the percent label");
             rateBar.Value = 0;
         }
+        TrackBar gapBar = null; ToolStripLabel gapValueLabel = null;
+        for (int i = 0; i < voiceStrip.Items.Count - 2; i++)
+        {
+            var lab = voiceStrip.Items[i] as ToolStripLabel;
+            var host = voiceStrip.Items[i + 1] as ToolStripControlHost;
+            if (lab != null && lab.Text == "間隔" && host != null)
+            {
+                gapBar = host.Control as TrackBar;
+                gapValueLabel = voiceStrip.Items[i + 2] as ToolStripLabel;
+            }
+        }
+        Check(gapBar != null && gapValueLabel != null, "the voice toolbar carries a res-gap slider with a seconds readout");
+        if (gapBar != null)
+        {
+            gapBar.Value = 25;
+            Check(FormMain.UserConfig.SpeakingInvervalMillsec == 2500 && gapValueLabel.Text == "2.5秒"
+                && FormMain.UserConfig.SpeakingRate == 0, "the toolbar gap slider writes the interval independently of the speed");
+            gapBar.Value = 30;
+        }
         // The 表示設定 menu carries the background-transparency slider row.
         ToolStripControlHost transparencyHost = null;
         foreach (ToolStripItem item in ((ToolStripDropDownButton)((MenuStrip)Field(form, "menuStrip1")).Items["streamLookButton"]).DropDown.Items)

@@ -74,6 +74,14 @@ namespace SpeechCastMe
             myToolStripVoice.Items.Insert(voiceSlot, toolStripLabelRate);
             myToolStripVoice.Items.Insert(voiceSlot + 1, toolStripTrackBarRate);
             myToolStripVoice.Items.Insert(voiceSlot + 2, toolStripTrackBarRateValue);
+            // レス送りの間: 読み上げ速度とは別の項目（SpeakingInvervalMillsec）。ターボは別の上書き。
+            toolStripLabelGap = new ToolStripLabel { Text = "間隔", ToolTipText = "次のレスを読み上げるまでの間（読み上げ速度とは別に調整します）" };
+            toolStripTrackBarGap = new Controls.ToolStripTrackBar { AutoSize = false, Width = 70, Minimum = 0, Maximum = 100, SmallChange = 2, LargeChange = 10, Value = 30 };
+            toolStripTrackBarGap.TrackBar.ValueChanged += delegate { SyncGapFromSlider(); };
+            toolStripTrackBarGapValue = new ToolStripLabel { Text = "3.0秒" };
+            myToolStripVoice.Items.Insert(voiceSlot + 3, toolStripLabelGap);
+            myToolStripVoice.Items.Insert(voiceSlot + 4, toolStripTrackBarGap);
+            myToolStripVoice.Items.Insert(voiceSlot + 5, toolStripTrackBarGapValue);
             // The notification volume is typed into its box (the slider stays hidden but still holds the value);
             // the telop input toggle is in the status bar (テロップ入力).
             foreach (ToolStripItem item in new ToolStripItem[] { toolStripButtonOpenResCaptionForm, toolStripTrackBarPlayVolume })

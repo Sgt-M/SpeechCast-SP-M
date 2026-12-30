@@ -17,6 +17,10 @@ namespace SpeechCastMe
         private ToolStripLabel toolStripLabelRate, toolStripTrackBarRateValue;
         private Controls.ToolStripTrackBar toolStripTrackBarRate;
         private bool syncingRateSlider;
+        // レス送り間隔スライダー（同じ SpeakingInvervalMillsec、0..10秒＝100ms刻み）。
+        private ToolStripLabel toolStripLabelGap, toolStripTrackBarGapValue;
+        private Controls.ToolStripTrackBar toolStripTrackBarGap;
+        private bool syncingGapSlider;
         // In AudioNotificationMode order.
         internal static readonly object[] AudioModeNames = { "読み上げ", "着信音", "無音", "読み上げ＋着信音" };
 
@@ -69,6 +73,28 @@ namespace SpeechCastMe
             try { toolStripTrackBarRate.Value = Math.Max(-10, Math.Min(10, UserConfig.SpeakingRate)); }
             finally { syncingRateSlider = false; }
             toolStripTrackBarRateValue.Text = SpeechEngine.BouyomiSpeedPercent(UserConfig.SpeakingRate) + "%";
+        }
+
+        // スライダー（0..100＝0..10秒）→ SpeakingInvervalMillsec（100ms刻み）。
+        private void SyncGapFromSlider()
+        {
+            if (syncingGapSlider || UserConfig == null || toolStripTrackBarGap == null) return;
+            UserConfig.SpeakingInvervalMillsec = toolStripTrackBarGap.Value * 100;
+            toolStripTrackBarGapValue.Text = GapSecondsText(UserConfig.SpeakingInvervalMillsec);
+        }
+
+        internal void SyncGapSlider()
+        {
+            if (UserConfig == null || toolStripTrackBarGap == null) return;
+            syncingGapSlider = true;
+            try { toolStripTrackBarGap.Value = Math.Max(0, Math.Min(100, UserConfig.SpeakingInvervalMillsec / 100)); }
+            finally { syncingGapSlider = false; }
+            toolStripTrackBarGapValue.Text = GapSecondsText(UserConfig.SpeakingInvervalMillsec);
+        }
+
+        internal static string GapSecondsText(int millisecond)
+        {
+            return (millisecond / 1000.0).ToString("0.0") + "秒";
         }
 
         internal void SyncAudioModeUi()
